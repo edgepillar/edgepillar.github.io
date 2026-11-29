@@ -70,11 +70,46 @@ p { margin: 0; }
 .focus-footer { display: flex; align-items: center; gap: 9px; border-top: 1px solid var(--line); padding-top: 13px; color: var(--muted); font-size: 10px; }
 .status-dot { width: 5px; height: 5px; background: var(--green); }
 .section-description { margin: -9px 0 22px; color: var(--muted); font-size: 13px; }
-.zats-button { display: inline-flex; align-items: center; gap: 15px; min-height: 44px; margin-bottom: 22px; padding: 9px 18px; border: 1px solid #bdff96; border-radius: 2px; background: linear-gradient(135deg, #b4ff87, var(--green)); color: var(--bg); font-size: 12px; font-weight: 700; letter-spacing: .025em; box-shadow: 0 0 20px #78eb552b, inset 0 1px 0 #e9ffcc80; transition: box-shadow 160ms, transform 160ms; }
+.zats-button, .metronom-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .025em;
+  transition: box-shadow 160ms, transform 160ms;
+}
+.zats-button { gap: 15px; margin-bottom: 22px; padding: 9px 18px; border: 1px solid #bdff96; background: linear-gradient(135deg, #b4ff87, var(--green)); color: var(--bg); box-shadow: 0 0 20px #78eb552b, inset 0 1px 0 #e9ffcc80; }
 .zats-button > span { font-size: 16px; line-height: 1; }
 .zats-button:hover { color: var(--bg); box-shadow: 0 0 28px #78eb5545, inset 0 1px 0 #e9ffcc80; transform: translateY(-1px); }
-.zats-button:focus-visible { outline-color: var(--amber); }
+.zats-button:focus-visible, .metronom-button:focus-visible { outline-color: var(--amber); }
+.metronom-button {
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid #96713f;
+  background: #241c12;
+  color: #f1ce88;
+  box-shadow: 0 0 16px #e6b96715;
+}
+.metronom-button:hover {
+  color: #ffe0a1;
+  box-shadow: 0 0 22px #e6b96730;
+  transform: translateY(-1px);
+}
+.metronom-icon { flex: none; }
+.metronom-button .launch-arrow { font-size: 14px; line-height: 1; }
+.metronom-pendulum { transform-origin: 12px 19px; transform: rotate(-15deg); }
+@keyframes metronom-tick {
+  50% { transform: rotate(20deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.effects-off) .metronom-button:is(:hover, :focus-visible) .metronom-pendulum {
+    animation: metronom-tick 900ms ease-in-out 2;
+  }
+}
 .work-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 20px; margin-bottom: 22px; }
+.work-links { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .work-toolbar .zats-button { margin-bottom: 0; }
 .repository-sort { display: flex; align-items: center; gap: 14px; }
 .repository-sort[hidden] { display: none; }
@@ -162,7 +197,7 @@ footer > a { margin-left: auto; font-size: 9px; color: var(--muted); white-space
 body.effects-off::after { display: none; }
 body.effects-off .wordmark { filter: none; }
 body.effects-off .cursor { animation: none; }
-body.effects-off .zats-button { box-shadow: none; }
+body.effects-off :is(.zats-button, .metronom-button) { box-shadow: none; }
 body.effects-off .donation-box { box-shadow: inset 0 0 0 5px var(--bg); }
 body.effects-off .donation-spark { text-shadow: none; }
 body.effects-off .alien-backdrop { display: none; }
@@ -230,8 +265,8 @@ body.effects-off .alien-backdrop { display: none; }
   .alien-backdrop { display: none; }
   :root { scroll-behavior: auto; }
   .cursor { animation: none; }
-  .project, .project-arrow, .zats-button { transition: none; }
-  .zats-button:hover { transform: none; }
+  .project, .project-arrow, .zats-button, .metronom-button { transition: none; }
+  .zats-button:hover, .metronom-button:hover { transform: none; }
 }
 @media (hover: none), (pointer: coarse) {
   .alien-backdrop { display: none; }
