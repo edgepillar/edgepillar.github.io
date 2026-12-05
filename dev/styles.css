@@ -163,9 +163,19 @@ figcaption { font-weight: 650; }
 .coverage > p { max-width: 70ch; color: var(--muted); }
 .coverage details { margin: 1.1rem 0; padding: .65rem .9rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--panel); }
 .coverage summary { cursor: pointer; padding: .45rem 0; }
-.catalog-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem .85rem; padding-top: .65rem; }
-.catalog-controls .search { flex: 1 1 10rem; min-width: 0; }
-.catalog-controls .search:first-child { flex-basis: 18rem; }
+.catalog-controls {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: .45rem .75rem;
+  padding: .5rem 0 .65rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+#catalog :is(.repo-link, .release-tag, .more) { scroll-margin-top: 6rem; }
 #catalog-status { color: var(--muted); font-size: .875rem; }
 .catalog-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem 1rem; list-style: none; padding: .25rem .45rem; }
 .catalog-list .repo-card { background: var(--raised); }
@@ -178,6 +188,9 @@ figcaption { font-weight: 650; }
   .summary > div:nth-child(3) { border-left: 0; }
   .summary > div:nth-child(n + 3) { border-top: 1px solid var(--border); }
   .summary > div { padding: .7rem .75rem; }
+  .catalog-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  .catalog-controls .search:first-child { grid-column: 1 / -1; }
+  #catalog :is(.repo-link, .release-tag, .more) { scroll-margin-top: 11rem; }
 }
 @media (max-width: 480px) {
   .mast-inner { gap: .65rem; font-size: .75rem; }

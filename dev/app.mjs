@@ -353,7 +353,11 @@ catalog.addEventListener("toggle", () => {
 for (const [key, label] of Object.entries(REPOSITORY_CATEGORIES)) {
   catalogCategory.append(new Option(label, key));
 }
-byId("catalog-controls").addEventListener("input", renderCatalog);
+byId("catalog-controls").addEventListener("input", () => {
+  const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
+  renderCatalog();
+  if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
+});
 catalogMore.addEventListener("click", () => appendCatalog(true));
 document.querySelector(".index-link").addEventListener("click", () => { catalog.open = true; });
 if (location.hash === "#catalog") catalog.open = true;
