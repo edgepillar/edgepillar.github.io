@@ -24,7 +24,7 @@ Open the printed local URL. The server binds only to the loopback interface and 
 - The OpenPGP link opens a keyserver search; no key or fingerprint is embedded or independently verified. No other person's contact information has been copied from the reference.
 - The support panel offers BTC on Bitcoin and ZNN on Zenon. Configure only owner-supplied public donation addresses in `donation-addresses.mjs`. Choosing a currency updates the network label; revealing its address also enables copying when an address is configured. An unset address is shown as pending and cannot be copied.
 - Selected Work shows three public repositories, with `recent` (last push) and `popular` (repository stars) sorting. Ties use the other metric, then repository name. Archived or disabled repositories and this website's repository are excluded; forks are labelled. Project labels and descriptions are curated in `repository-order.mjs`; raw API descriptions are not republished.
-- GitHub Actions refreshes the public snapshot during deployment and daily. The browser sorts the locally hosted `repositories-data.mjs` snapshot without calling GitHub's API. If a refresh fails, the saved snapshot and its original update date remain visible. The generated recent list also works without JavaScript.
+- GitHub Actions refreshes the public snapshot during deployment. The browser sorts the locally hosted `repositories-data.mjs` snapshot without calling GitHub's API. If a refresh fails, the saved snapshot and its original update date remain visible. The generated recent list also works without JavaScript.
 - To refresh locally with Node.js 18 or newer, run `node tools/refresh-repositories.mjs`. This uses only the public repository endpoint; `GH_TOKEN` is optional. It updates the snapshot and the recent-list fallback in `index.html`.
 - The x402 project is an experiment; the Bitcoin and PTLC documents are research drafts. These labels do not imply production readiness.
 
@@ -32,7 +32,15 @@ Open the printed local URL. The server binds only to the loopback interface and 
 
 Deployment target: [edgepillar.com](https://edgepillar.com/).
 
-GitHub Pages publishes updates to `main` through `.github/workflows/pages.yml`. The workflow stages only `index.html`, `styles.css`, `script.js`, the repository, donation, and backdrop modules, the two SVG assets, and an empty `.nojekyll` marker, then refreshes the repository snapshot in the staged output. Development files, documentation, preview images, and Git metadata are excluded from the deployed artifact. The official GitHub Actions are pinned to commit SHAs. Scheduled runs refresh the published data without creating commits.
+GitHub Pages publishes updates to `main` through `.github/workflows/pages.yml`. The workflow stages an allowlist of public site files, including the `dev/` dashboard, and refreshes both snapshots in the staged output. Development files, documentation, preview images, and Git metadata are excluded from the deployed artifact. The official GitHub Actions are pinned to commit SHAs. Scheduled runs refresh the published data without creating commits.
+
+## Zenon development feed
+
+[Momentum Falls](https://edgepillar.com/dev/) displays public GitHub push, pull request, issue, and release events. The collector discovers repositories from public ecosystem accounts and GitHub searches using project names, topics, and Zenon Network phrases. It scans up to 450 repositories, samples up to 100 recent public events per repository, and keeps the newest 720 matching events within 14 days. The page exposes index and scan counts, sampling, and source limitations.
+
+GitHub Actions scans on a 30-minute schedule using the workflow token. GitHub may deliver public events with a delay. Visitors fetch the same-origin snapshot every minute while the page is visible. The payload contains repository handles, event identifiers, timestamps, event types, and public issue, PR, or commit references. GitHub credentials, account profiles, titles, messages, and event bodies stay out of the site.
+
+The saved `dev/feed.json` also powers the local preview at `/dev/`. To refresh it locally, run `GH_TOKEN="$(gh auth token)" node tools/refresh-dev-feed.mjs` with an authorized GitHub CLI session. The workflow publishes the last valid snapshot when a scan cannot finish.
 
 ## Public sources
 

@@ -12,6 +12,12 @@ const files = new Map([
   ["/alien-backdrop.mjs", ["alien-backdrop.mjs", "text/javascript; charset=utf-8"]],
   ["/assets/wordmark.svg", ["assets/wordmark.svg", "image/svg+xml"]],
   ["/assets/favicon.svg", ["assets/favicon.svg", "image/svg+xml"]],
+  ["/dev/", ["dev/index.html", "text/html; charset=utf-8"]],
+  ["/dev/index.html", ["dev/index.html", "text/html; charset=utf-8"]],
+  ["/dev/styles.css", ["dev/styles.css", "text/css; charset=utf-8"]],
+  ["/dev/app.mjs", ["dev/app.mjs", "text/javascript; charset=utf-8"]],
+  ["/dev/feed-model.mjs", ["dev/feed-model.mjs", "text/javascript; charset=utf-8"]],
+  ["/dev/feed.json", ["dev/feed.json", "application/json; charset=utf-8"]],
 ]);
 
 const port = Number(process.env.PORT || 4173);
@@ -21,6 +27,11 @@ const server = http.createServer(async (request, response) => {
   if (!["GET", "HEAD"].includes(request.method)) {
     response.writeHead(405, { Allow: "GET, HEAD" });
     response.end("Method not allowed");
+    return;
+  }
+  if (pathname === "/dev") {
+    response.writeHead(308, { Location: "/dev/" });
+    response.end();
     return;
   }
   if (!file) {

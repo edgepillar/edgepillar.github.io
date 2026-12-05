@@ -1,0 +1,242 @@
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import {
+  COMMIT_HASH, MAX_EVENTS, MAX_REPOSITORIES, REPOSITORY_NAME, WINDOW_DAYS, parseFeed,
+} from "../dev/feed-model.mjs";
+
+const API = "https://api.github.com";
+const LIVE_FEED = "https://edgepillar.com/dev/feed.json";
+const ECOSYSTEM_ACCOUNTS = ["zenon-network", "sol-znn", "ZenonOrg", "zenonhub-io", "hypercore-one", "zenon-tools", "Cano-Wallet"];
+const COMMUNITY_ACCOUNTS = ["edgepillar", "0x3639", "TminusZ", "digitalSloth"];
+const COMMUNITY_PROJECTS = new Set([
+  "zats", "metronom", "nomcast", "nomctl", "nom-webwallet", "bitcoin-payments-zenon",
+  "syrius", "syrius-extension", "ferry-web", "orchestrator", "bridge",
+]);
+const SEARCHES = [
+  "topic:zenon-network", "topic:zenon", '"Network of Momentum" in:description,readme',
+  '"Zenon Network" in:description,readme', "go-zenon in:name", "znn in:name",
+  "syrius in:name", "zenon in:name",
+];
+const SCAN_LIMIT = 450;
+const MAX_API_BYTES = 8 * 1024 * 1024;
+const checkedAt = Date.now();
+const since = checkedAt - WINDOW_DAYS * 86400000;
+const output = resolve(process.argv[2] || "dev/feed.json");
+const headers = {
+  Accept: "application/vnd.github+json",
+  "X-GitHub-Api-Version": "2022-11-28",
+  "User-Agent": "edgepillar-zenon-activity",
+  ...(process.env.GH_TOKEN ? { Authorization: "Bearer " + process.env.GH_TOKEN } : {}),
+};
+
+class ApiError extends Error {
+  constructor(status, rateLimited = false) {
+    super("GitHub API returned HTTP " + status + ".");
+    this.rateLimited = rateLimited;
+  }
+}
+
+async function boundedJson(response, limit) {
+  if (!response.body || Number(response.headers.get("content-length")) > limit) {
+    await response.body?.cancel();
+    throw new Error("Response exceeds the feed reader limit.");
+  }
+  const decoder = new TextDecoder();
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) throw new Error("Response exceeds the feed reader limit.");
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    return JSON.parse(chunks.join("") + decoder.decode());
+  } finally {
+    await reader.cancel();
+  }
+}
+
+let rateLimited = false;
+async function github(path) {
+  if (rateLimited) throw new ApiError(429, true);
+  const response = await fetch(API + path, { headers, redirect: "error", signal: AbortSignal.timeout(12000) });
+  if (!response.ok) {
+    rateLimited ||= response.status === 429 || Boolean(response.headers.get("retry-after"))
+      || response.headers.get("x-ratelimit-remaining") === "0";
+    await response.body?.cancel();
+    throw new ApiError(response.status, rateLimited);
+  }
+  return { data: await boundedJson(response, MAX_API_BYTES), next: /rel="next"/.test(response.headers.get("link") || "") };
+}
+
+function hasMetadataMatch(item, fromCommunity) {
+  const name = item.full_name.split("/")[1].toLowerCase();
+  const description = item.description || "";
+  const context = /\b(?:network of momentum|zenon network|zenon ecosystem|zenon alphanet|zenon\.network|go-zenon)\b/i;
+  const knownName = /^(?:go[-_]zenon(?:[-_].*)?|zenon[-_](?:spv|btc|node|network|sdk|x402|light|developer|wallet|roadmap)[-_\w]*|znn[-_](?:sdk|wallet|controller|node|cli|types|ledger|swap|php|address|pow)[-_\w]*|awesome[-_]?zenon(?:network)?|zenonhub)$/i;
+  return (Array.isArray(item.topics) && item.topics.includes("zenon-network"))
+    || context.test(description) || context.test(item.homepage || "")
+    || knownName.test(name) || (fromCommunity && COMMUNITY_PROJECTS.has(name));
+}
+
+async function discover() {
+  const candidates = new Map();
+  let limitedSources = 0;
+  function add(item, ecosystem, community, search) {
+    if (item?.private !== false || item.disabled || typeof item.full_name !== "string"
+      || !REPOSITORY_NAME.test(item.full_name) || !Number.isSafeInteger(item.id)) return;
+    const key = item.full_name.toLowerCase();
+    const candidate = candidates.get(key) || { item, ecosystem: false, metadata: false, searches: new Set() };
+    candidate.ecosystem ||= ecosystem;
+    candidate.metadata ||= hasMetadataMatch(item, community);
+    if (search) candidate.searches.add(search);
+    candidates.set(key, candidate);
+  }
+
+  for (const login of [...ECOSYSTEM_ACCOUNTS, ...COMMUNITY_ACCOUNTS]) {
+    try {
+      for (let page = 1; page <= 2; page += 1) {
+        const { data, next } = await github("/users/" + login + "/repos?type=owner&sort=pushed&per_page=100&page=" + page);
+        if (!Array.isArray(data)) throw new Error("Invalid GitHub repository list.");
+        data.forEach((item) => add(item, ECOSYSTEM_ACCOUNTS.includes(login), COMMUNITY_ACCOUNTS.includes(login)));
+        if (!next) break;
+        if (page === 2) limitedSources += 1;
+      }
+    } catch (error) {
+      if (error.rateLimited) throw error;
+      limitedSources += 1;
+      console.warn("An ecosystem account could not be fully scanned.");
+    }
+  }
+
+  for (const search of SEARCHES) {
+    try {
+      let limited = false;
+      for (let page = 1; page <= 4; page += 1) {
+        const query = new URLSearchParams({ q: search + " is:public fork:true", per_page: 100, page });
+        const { data, next } = await github("/search/repositories?" + query);
+        if (!Array.isArray(data?.items)) throw new Error("Invalid GitHub search page.");
+        data.items.forEach((item) => add(item, false, false, search));
+        limited ||= data.incomplete_results === true || (page === 4 && next);
+        if (!next) break;
+      }
+      if (limited) limitedSources += 1;
+    } catch (error) {
+      if (error.rateLimited) throw error;
+      limitedSources += 1;
+      console.warn("Repository search could not finish: " + search + ".");
+    }
+  }
+
+  const repositories = [];
+  for (const { item, ecosystem, metadata, searches } of candidates.values()) {
+    const matchesPhrases = searches.has(SEARCHES[2]) && searches.has(SEARCHES[3]);
+    if (!(ecosystem || metadata || matchesPhrases)) continue;
+    repositories.push({
+      name: item.full_name,
+      id: item.id,
+      activeAt: Math.max(Date.parse(item.pushed_at) || 0, Date.parse(item.updated_at) || 0),
+      source: ecosystem ? "ecosystem" : metadata ? "metadata" : "search",
+      fork: item.fork === true,
+      archived: item.archived === true,
+    });
+  }
+  repositories.sort((a, b) => b.activeAt - a.activeAt || a.name.localeCompare(b.name, "en"));
+  if (repositories.length < 20) throw new Error("Too few public repositories were discovered.");
+  if (repositories.length > MAX_REPOSITORIES) limitedSources += 1;
+  return { repositories: repositories.slice(0, MAX_REPOSITORIES), limitedSources };
+}
+
+function normalizeEvent(item, repo) {
+  const at = Date.parse(item?.created_at);
+  if (item?.public !== true || item.repo?.id !== repo.id || !/^\d{1,24}$/.test(item.id)
+    || !Number.isFinite(at) || at < since || at > checkedAt) return;
+  const event = { id: String(item.id), repo: repo.name, at: new Date(at).toISOString() };
+  const payload = item.payload || {};
+  if (item.type === "PushEvent" && /^refs\/heads\//.test(payload.ref)) {
+    return { ...event, kind: "push", action: "pushed", ...(COMMIT_HASH.test(payload.head) ? { sha: payload.head } : {}) };
+  }
+  if (item.type === "PullRequestEvent" && ["opened", "reopened", "closed"].includes(payload.action)) {
+    const number = payload.number ?? payload.pull_request?.number;
+    if (!Number.isSafeInteger(number) || number <= 0) return;
+    const action = payload.action === "closed" && payload.pull_request?.merged === true ? "merged" : payload.action;
+    return { ...event, kind: "pull", action, number };
+  }
+  if (item.type === "IssuesEvent" && ["opened", "reopened", "closed"].includes(payload.action)) {
+    const number = payload.issue?.number;
+    if (!Number.isSafeInteger(number) || number <= 0) return;
+    return { ...event, kind: "issue", action: payload.action, number };
+  }
+  if (item.type === "ReleaseEvent" && ["published", "released"].includes(payload.action) && payload.release?.draft === false) {
+    return { ...event, kind: "release", action: "published" };
+  }
+}
+
+async function collect() {
+  const { repositories, limitedSources } = await discover();
+  const pending = repositories.slice(0, SCAN_LIMIT);
+  const events = new Map();
+  let cursor = 0;
+  let scanned = 0;
+  let sampledRepositories = 0;
+  async function worker() {
+    while (cursor < pending.length && !rateLimited) {
+      const repo = pending[cursor++];
+      try {
+        const { data, next } = await github("/repos/" + repo.name + "/events?per_page=100");
+        if (!Array.isArray(data)) throw new Error("Invalid GitHub event page.");
+        for (const item of data) {
+          const event = normalizeEvent(item, repo);
+          if (event) events.set(event.id, event);
+        }
+        if (next && data.every((item) => Date.parse(item.created_at) >= since)) sampledRepositories += 1;
+        scanned += 1;
+      } catch (error) {
+        if (error.rateLimited) break;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 5 }, worker));
+  if (rateLimited || scanned < pending.length * 0.8) throw new Error("GitHub activity scan was interrupted.");
+  const recent = [...events.values()]
+    .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)).slice(0, MAX_EVENTS);
+  return parseFeed({
+    version: 1,
+    scannedAt: new Date(checkedAt).toISOString(),
+    coverage: { attempted: pending.length, scanned, limitedSources, sampledRepositories },
+    repositories: repositories.map(({ name, source, fork, archived }) => ({ name, source, fork, archived }))
+      .sort((a, b) => a.name.localeCompare(b.name, "en")),
+    events: recent,
+  });
+}
+
+async function save(feed) {
+  await mkdir(dirname(output), { recursive: true });
+  const temporary = output + ".tmp-" + process.pid;
+  await writeFile(temporary, JSON.stringify(feed) + "\n", { flag: "wx" });
+  await rename(temporary, output);
+}
+
+async function main() {
+  if (!process.env.GH_TOKEN) throw new Error("Set GH_TOKEN for the public GitHub scan.");
+  let feed;
+  try {
+    feed = await collect();
+  } catch (error) {
+    if (process.env.GITHUB_ACTIONS !== "true") throw error;
+    const response = await fetch(LIVE_FEED + "?fallback=" + checkedAt, { redirect: "error", signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw error;
+    feed = parseFeed(await boundedJson(response, 800000));
+    console.warn("::warning::GitHub scan could not finish. Keeping the latest published snapshot.");
+  }
+  await save(feed);
+  console.log("Scanned " + feed.coverage.scanned + " of " + feed.repositories.length + " public repositories. Snapshot contains " + feed.events.length + " events.");
+}
+
+main().catch((error) => {
+  console.error(error instanceof ApiError ? error.message : "Zenon activity refresh failed. No snapshot was replaced.");
+  process.exitCode = 1;
+});

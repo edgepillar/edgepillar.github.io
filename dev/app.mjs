@@ -1,0 +1,233 @@
+import { EVENT_LABELS, MAX_EVENTS, parseFeed, eventUrl, SCAN_MINUTES } from "./feed-model.mjs";
+
+const byId = (id) => document.getElementById(id);
+const events = byId("events");
+const search = byId("search");
+const more = byId("more");
+const refresh = byId("refresh");
+const newEvents = byId("new-events");
+const catalog = byId("catalog");
+const catalogSearch = byId("catalog-search");
+const status = byId("feed-status");
+const typeButtons = [...document.querySelectorAll("[data-filter]")];
+const kinds = { push: "Push", pull: "Pull request", issue: "Issue", release: "Release" };
+const sources = { ecosystem: "Ecosystem account", metadata: "Repository metadata", search: "GitHub search match" };
+const utc = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+const calendar = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const count = new Intl.NumberFormat("en");
+const pageSize = 24;
+const poll = 60000;
+const bucket = 6 * 3600000;
+let current;
+let queued;
+let repositories = new Map();
+let filter = "all";
+let limit = pageSize;
+let loading = false;
+let lastError = false;
+
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function link(label, href, className) {
+  const anchor = node("a", label, className);
+  anchor.href = href;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  return anchor;
+}
+
+function time(at) {
+  const result = node("time", utc.format(new Date(at)));
+  result.dateTime = at;
+  result.title = at + " (UTC)";
+  return result;
+}
+
+const resize = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => {
+  for (const { target, borderBoxSize } of entries) {
+    spanCard(target, borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height);
+  }
+}) : null;
+
+function spanCard(card, height) {
+  const rows = "span " + Math.ceil((height + 14) / 4);
+  if (card.parentElement.style.gridRowEnd !== rows) card.parentElement.style.gridRowEnd = rows;
+}
+
+function makeEvent(event) {
+  const item = node("li", undefined, "event");
+  const card = node("article", undefined, "card");
+  card.dataset.kind = event.kind;
+  const meta = node("div", undefined, "event-meta");
+  meta.append(node("span", kinds[event.kind], "event-type"), time(event.at));
+  const title = node("h3");
+  const eventTitle = EVENT_LABELS[event.kind][event.action] + (event.number ? " #" + event.number : "");
+  title.append(link(eventTitle, eventUrl(event)));
+  const repo = node("p", undefined, "card-meta");
+  repo.append(link(event.repo, "https://github.com/" + event.repo, "repo-link"));
+  if (repositories.get(event.repo.toLowerCase())?.fork) repo.append(node("span", "Fork", "fork"));
+  card.append(meta, title, repo);
+  if (event.sha) card.append(node("code", event.sha.slice(0, 8), "hash"));
+  item.append(card);
+  return item;
+}
+
+function renderEvents() {
+  if (!current) return;
+  const query = search.value.trim().toLowerCase();
+  const matches = current.events.filter((event) => (filter === "all" || event.kind === filter)
+    && event.repo.toLowerCase().includes(query));
+  const shown = matches.slice(0, limit);
+  resize?.disconnect();
+  events.classList.remove("is-masonry");
+  events.replaceChildren(...shown.map(makeEvent));
+  if (resize && shown.length) {
+    const cards = [...events.querySelectorAll(".card")];
+    const heights = cards.map((card) => card.getBoundingClientRect().height);
+    cards.forEach((card, index) => spanCard(card, heights[index]));
+    events.classList.add("is-masonry");
+    cards.forEach((card) => resize.observe(card));
+  }
+  more.hidden = shown.length >= matches.length;
+  if (shown.length) status.textContent = "Showing " + count.format(shown.length) + " of " + count.format(matches.length) + " events · UTC";
+  else status.textContent = query || filter !== "all" ? "No events match these filters." : "No matching public events in this snapshot.";
+}
+
+function renderChart() {
+  const chart = byId("chart");
+  const end = Date.parse(current.scannedAt);
+  const start = end - 28 * bucket;
+  const series = Array.from({ length: 28 }, () => ({ push: 0, pull: 0, issue: 0, release: 0 }));
+  for (const event of current.events) {
+    const index = Math.min(series.length - 1, Math.floor((Date.parse(event.at) - start) / bucket));
+    if (index >= 0) series[index][event.kind] += 1;
+  }
+  const totals = series.map((slot) => Object.values(slot).reduce((total, value) => total + value, 0));
+  const peak = Math.max(...totals, 1);
+  chart.replaceChildren(...series.map((slot, index) => {
+    const bar = node("div", undefined, "bar");
+    bar.title = utc.format(start + index * bucket) + " UTC · " + totals[index] + " events";
+    for (const [kind, volume] of Object.entries(slot)) {
+      if (!volume) continue;
+      const segment = node("span");
+      segment.dataset.kind = kind;
+      segment.style.setProperty("--height", (volume / peak * 100) + "%");
+      bar.append(segment);
+    }
+    return bar;
+  }));
+  const total = totals.reduce((sum, value) => sum + value, 0);
+  byId("chart-summary").textContent = total + " events in the last seven days. Highest six-hour period: " + Math.max(...totals) + " events.";
+  byId("chart-dates").replaceChildren(node("span", calendar.format(start)), node("span", calendar.format(end)));
+}
+
+function renderCatalog() {
+  if (!current || !catalog.open) return;
+  const query = catalogSearch.value.trim().toLowerCase();
+  const found = current.repositories.filter((repo) => repo.name.toLowerCase().includes(query));
+  byId("catalog-status").textContent = count.format(found.length) + " indexed repositories" + (query ? " match this filter." : ".");
+  byId("catalog-list").replaceChildren(...found.map((repo) => {
+    const item = node("li");
+    const details = [sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
+    item.append(link(repo.name, "https://github.com/" + repo.name), node("small", details.join(" · ")));
+    return item;
+  }));
+}
+
+function renderFreshness() {
+  if (!current) return;
+  const age = Date.now() - Date.parse(current.scannedAt);
+  const delayed = age > SCAN_MINUTES * 2 * 60000 || lastError;
+  byId("signal").dataset.state = delayed ? "delayed" : "fresh";
+  byId("scan-state").textContent = lastError ? "Update check failed · showing saved snapshot"
+    : delayed ? "Next GitHub scan delayed" : "Auto-refresh on · GitHub snapshot";
+}
+
+function applySnapshot(feed) {
+  current = feed;
+  queued = undefined;
+  newEvents.hidden = true;
+  repositories = new Map(feed.repositories.map((repo) => [repo.name.toLowerCase(), repo]));
+  byId("repo-count").textContent = count.format(feed.repositories.length);
+  byId("event-count").textContent = count.format(feed.events.length);
+  byId("scan-time").replaceWith(Object.assign(time(feed.scannedAt), { id: "scan-time" }));
+  byId("coverage-status").textContent = [
+    count.format(feed.coverage.scanned) + " of " + count.format(feed.repositories.length) + " indexed repositories scanned for events.",
+    feed.coverage.limitedSources ? feed.coverage.limitedSources + " discovery sources were partial." : "",
+    feed.coverage.sampledRepositories ? feed.coverage.sampledRepositories + " repositories reached the event sampling limit." : "",
+    feed.events.length === MAX_EVENTS ? "The feed reached its " + MAX_EVENTS + "-event display limit." : "",
+  ].filter(Boolean).join(" ");
+  renderFreshness();
+  renderChart();
+  renderEvents();
+  renderCatalog();
+}
+
+async function loadFeed(manual = false) {
+  if (loading) return;
+  loading = true;
+  refresh.disabled = true;
+  try {
+    const response = await fetch("./feed.json?v=" + Math.floor(Date.now() / poll), {
+      cache: "no-store", signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error("Snapshot request failed.");
+    const feed = parseFeed(await response.json());
+    lastError = false;
+    if (!current) applySnapshot(feed);
+    else if (feed.scannedAt > current.scannedAt && (!queued || feed.scannedAt >= queued.scannedAt)) {
+      if (manual || (events.getBoundingClientRect().top >= 0 && !events.contains(document.activeElement))) applySnapshot(feed);
+      else {
+        const known = new Set(current.events.map((event) => event.id));
+        const added = feed.events.filter((event) => !known.has(event.id)).length;
+        queued = feed;
+        newEvents.textContent = added ? "Show " + count.format(added) + " newly received events" : "Show latest snapshot";
+        newEvents.hidden = false;
+      }
+    } else if (manual && queued) applySnapshot(queued);
+    if (manual && current && !status.textContent.endsWith(" · Snapshot checked")) status.textContent += " · Snapshot checked";
+  } catch {
+    lastError = true;
+    if (!current) {
+      byId("scan-state").textContent = "GitHub snapshot unavailable";
+      status.textContent = "The feed could not load. Try refreshing.";
+    } else if (manual) {
+      status.textContent = "Could not check for an update. Showing the last loaded snapshot.";
+    }
+  } finally {
+    renderFreshness();
+    refresh.disabled = false;
+    loading = false;
+  }
+}
+
+for (const button of typeButtons) {
+  button.addEventListener("click", () => {
+    filter = button.dataset.filter;
+    for (const item of typeButtons) item.setAttribute("aria-pressed", String(item === button));
+    limit = pageSize;
+    renderEvents();
+  });
+}
+search.addEventListener("input", () => { limit = pageSize; renderEvents(); });
+more.addEventListener("click", () => {
+  const firstNew = events.children.length;
+  limit += pageSize;
+  renderEvents();
+  events.children[firstNew]?.querySelector("h3 a")?.focus();
+});
+newEvents.addEventListener("click", () => {
+  if (queued) applySnapshot(queued);
+  refresh.focus();
+});
+catalog.addEventListener("toggle", renderCatalog);
+catalogSearch.addEventListener("input", renderCatalog);
+refresh.addEventListener("click", () => loadFeed(true));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
+window.setInterval(() => { if (!document.hidden) loadFeed(); }, poll);
+loadFeed();

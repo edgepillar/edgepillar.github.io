@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0a100f">
+    <meta name="referrer" content="no-referrer">
+    <meta name="description" content="Follow public GitHub activity across the Zenon Network ecosystem.">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+    <title>Momentum Falls / edgepillar dev</title>
+    <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles.css?v=17467789b46a">
+    <script src="./app.mjs?v=aa863074fe68" type="module"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#activity">Skip to activity</a>
+    <header class="mast">
+      <div class="shell mast-inner">
+        <a class="home" href="../"><img src="../assets/wordmark.svg" alt="edgepillar home" width="118" height="14"></a>
+        <span class="route">/ dev</span>
+        <a class="activity-link" href="#activity">Activity</a>
+        <a class="scope-link" href="#coverage">Coverage</a>
+      </div>
+    </header>
+    <main class="shell">
+      <section class="hero" aria-labelledby="title">
+        <div class="intro">
+          <p class="subtitle">Zenon development</p>
+          <h1 id="title">Momentum<br><span>Falls.</span></h1>
+          <p class="lead">Follow pushes, pull requests, issues, and releases across the Zenon ecosystem.</p>
+          <p class="scan-state"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
+        </div>
+        <figure class="activity-chart">
+          <figcaption>
+            <span>Event volume</span>
+            <span class="chart-window">Last 7 days</span>
+          </figcaption>
+          <p id="chart-summary" class="sr-only">Loading event counts.</p>
+          <div class="chart" id="chart" aria-hidden="true"></div>
+          <div class="chart-dates" id="chart-dates" aria-hidden="true"><span>7 days ago</span><span>Snapshot time</span></div>
+          <ul class="legend" aria-label="Chart colors">
+            <li data-kind="push">Push</li>
+            <li data-kind="pull">Pull request</li>
+            <li data-kind="issue">Issue</li>
+            <li data-kind="release">Release</li>
+          </ul>
+        </figure>
+      </section>
+      <dl class="summary">
+        <div><dt>Repositories indexed</dt><dd id="repo-count">—</dd></div>
+        <div><dt>Events in snapshot</dt><dd id="event-count">—</dd></div>
+        <div><dt>Last GitHub scan · UTC</dt><dd><time id="scan-time">—</time></dd></div>
+      </dl>
+      <section id="activity" class="activity" aria-labelledby="activity-heading">
+        <div class="section-title">
+          <div>
+            <h2 id="activity-heading">Activity waterfall</h2>
+            <p>Newest first · previous 14 days</p>
+          </div>
+          <button type="button" id="refresh">Refresh feed</button>
+        </div>
+        <div class="filters">
+          <label class="search">Filter by repository <input type="search" id="search" placeholder="e.g. go-zenon" maxlength="100" autocomplete="off"></label>
+          <div class="types" role="group" aria-label="Event type">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="push" aria-pressed="false">Pushes</button>
+            <button type="button" data-filter="pull" aria-pressed="false">Pull requests</button>
+            <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
+            <button type="button" data-filter="release" aria-pressed="false">Releases</button>
+          </div>
+        </div>
+        <p class="feed-status" id="feed-status" role="status">Loading the activity feed…</p>
+        <button class="new-events" type="button" id="new-events" hidden>Show latest snapshot</button>
+        <ol class="waterfall" id="events" aria-label="GitHub events"></ol>
+        <button class="more" type="button" id="more" hidden>Load more activity</button>
+        <noscript><p>This feed needs JavaScript to load and filter events. <a href="./feed.json">Read the JSON snapshot</a>.</p></noscript>
+      </section>
+      <section id="coverage" class="coverage" aria-labelledby="coverage-heading">
+        <h2 id="coverage-heading">What this feed covers</h2>
+        <p id="coverage-status">Repository coverage loads with the snapshot.</p>
+        <p>Discovery combines public ecosystem accounts and GitHub searches for Zenon project names, topics, and descriptions. Repositories that are private, unindexed, or hard to identify may be absent.</p>
+        <p>GitHub scans are scheduled every 30 minutes. This page checks for newer snapshots every minute while visible. GitHub can delay public events, and busy repositories are sampled.</p>
+        <details id="catalog">
+          <summary>Browse the repository index</summary>
+          <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
+          <p id="catalog-status" role="status">Loading repository index…</p>
+          <ul class="catalog-list" id="catalog-list"></ul>
+        </details>
+        <a href="https://docs.github.com/en/rest/activity/events" rel="noreferrer">GitHub public event documentation</a>
+      </section>
+    </main>
+    <footer class="shell footer"><a href="../">edgepillar home</a><a href="./feed.json">JSON snapshot</a></footer>
+  </body>
+</html>

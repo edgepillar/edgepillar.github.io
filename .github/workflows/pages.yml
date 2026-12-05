@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17,47 * * * *'
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
   build:
     name: Prepare public files
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -26,18 +26,24 @@ jobs:
           persist-credentials: false
       - name: Prepare static site
         run: |
-          mkdir -p _site/assets
+          mkdir -p _site/assets _site/dev
           cp index.html styles.css script.js _site/
           cp repository-order.mjs repositories-data.mjs _site/
           cp donation-addresses.mjs _site/
           cp alien-backdrop.mjs _site/
           cp assets/wordmark.svg assets/favicon.svg _site/assets/
+          cp dev/index.html dev/styles.css dev/app.mjs dev/feed-model.mjs dev/feed.json _site/dev/
           touch _site/.nojekyll
       - name: Refresh public repository snapshot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           node tools/refresh-repositories.mjs _site || echo "::warning::Repository refresh failed; publishing the saved snapshot."
+      - name: Refresh Zenon activity feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/refresh-dev-feed.mjs _site/dev/feed.json || echo "::warning::Zenon activity refresh failed; publishing the saved snapshot."
       - name: Upload public files
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
