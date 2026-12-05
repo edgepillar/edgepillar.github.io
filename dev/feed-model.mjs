@@ -12,6 +12,16 @@ export const EVENT_LABELS = Object.freeze({
 export const REPOSITORY_NAME = /^[a-z\d][a-z\d-]{0,38}\/(?!(?:\.|\.\.)$)[a-z\d_.-]{1,100}$/i;
 export const COMMIT_HASH = /^[a-f0-9]{40}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const PRIVATE_TEXT = /@|(?:https?|file):\/\/|(?:^|[ (])(?:~\/|\/(?:Users|home|Volumes|private|tmp|var)\/|[a-z]:\\)|\b(?:gh[pousr]_|github_pat_|xox[baprs]-|sk-[a-z\d_-]{12,}|(?:bc1|tb1|z1)[a-z\d]{24,}|0x[a-f\d]{40}\b)|(?:api[-_ ]?key|password|secret|token|mnemonic|seed phrase)\s*[:=]\s*\S|\b(?:bearer\s+[a-z\d_.-]{12,}|BEGIN [A-Z ]*PRIVATE KEY)\b/i;
+
+export function safeHeadline(value) {
+  if (typeof value !== "string") return;
+  const line = value.split(/[\r\n\u2028\u2029]/, 1)[0].trim().replace(/\s+/g, " ")
+    .replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...");
+  if (!line || !/^[\x20-\x7e]+$/.test(line) || PRIVATE_TEXT.test(line)) return;
+  return line.length > 180 ? line.slice(0, 177).trimEnd() + "..." : line;
+}
 
 function isDate(value) {
   return typeof value === "string" && ISO_DATE.test(value) && Number.isFinite(Date.parse(value));
@@ -59,6 +69,8 @@ export function parseFeed(feed) {
     if (event.kind === "push" && typeof event.sha === "string" && COMMIT_HASH.test(event.sha)) {
       clean.sha = event.sha;
     }
+    const headline = safeHeadline(event.headline);
+    if (headline && (event.kind === "pull" || event.kind === "issue" || clean.sha)) clean.headline = headline;
     return clean;
   });
   events.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));

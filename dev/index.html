@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=d7369f56732f">
-    <script src="./app.mjs?v=69afa630800c" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=b9247b8a3d1c">
+    <script src="./app.mjs?v=3a48fbe66572" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -57,7 +57,7 @@
               <button class="new-events" type="button" id="new-events" hidden>Show latest snapshot</button>
             </div>
             <ol class="activity-list" id="events" aria-label="GitHub events"></ol>
-            <button class="more" type="button" id="more" hidden>Load more activity</button>
+            <button class="more" type="button" id="more" aria-controls="events" hidden>Load more activity</button>
             <noscript><p>This feed needs JavaScript to load and filter events. <a href="./feed.json">Read the JSON snapshot</a>.</p></noscript>
           </div>
           <aside class="sidebar" aria-labelledby="active-heading">

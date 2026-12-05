@@ -1,4 +1,4 @@
-import { EVENT_LABELS, MAX_EVENTS, parseFeed, eventUrl, SCAN_MINUTES } from "./feed-model.mjs";
+import { EVENT_LABELS, MAX_EVENTS, parseFeed, eventUrl, SCAN_MINUTES } from "./feed-model.mjs?v=39fbffea9db0";
 
 const byId = (id) => document.getElementById(id);
 const events = byId("events");
@@ -22,9 +22,12 @@ let current;
 let queued;
 let repositories = new Map();
 let filter = "all";
-let limit = pageSize;
+let matches = [];
 let loading = false;
 let lastError = false;
+const moreObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
+  if (!more.hidden && document.activeElement !== more && entries.some((entry) => entry.isIntersecting)) appendEvents();
+}, { rootMargin: "0px 0px 260px 0px" }) : null;
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -54,14 +57,20 @@ function makeEvent(event) {
   card.dataset.kind = event.kind;
   const meta = node("div", undefined, "event-meta");
   const repo = link(event.repo, "https://github.com/" + event.repo, "repo-link");
-  const label = event.action === "merged" ? "Merged PR" : kinds[event.kind];
+  let label = kinds[event.kind];
+  if (event.kind === "push" && event.sha) label = "Commit";
+  if (event.kind === "pull") label = event.action === "merged" ? "Merged PR" : "PR " + event.action;
+  if (event.kind === "issue") label = "Issue " + event.action;
   meta.append(node("span", label, "event-type"), repo, time(event.at));
   const title = node("h3");
-  const eventTitle = EVENT_LABELS[event.kind][event.action] + (event.number ? " #" + event.number : "");
-  title.append(link(eventTitle, eventUrl(event)));
+  const fallback = EVENT_LABELS[event.kind][event.action] + (event.number ? " #" + event.number : "");
+  const headline = link(event.headline || fallback, eventUrl(event));
+  headline.append(node("span", " (opens in a new tab)", "sr-only"));
+  title.append(headline);
   const detail = node("div", undefined, "event-detail");
   detail.append(title);
   if (event.sha) detail.append(node("code", event.sha.slice(0, 8), "hash"));
+  if (event.headline && event.number) detail.append(node("span", "#" + event.number, "hash"));
   if (repositories.get(event.repo.toLowerCase())?.fork) detail.append(node("span", "Fork", "fork"));
   card.append(meta, detail);
   item.append(card);
@@ -89,14 +98,30 @@ function renderActiveRepos(matches) {
 function renderEvents() {
   if (!current) return;
   const query = search.value.trim().toLowerCase();
-  const matches = current.events.filter((event) => (filter === "all" || event.kind === filter)
+  matches = current.events.filter((event) => (filter === "all" || event.kind === filter)
     && event.repo.toLowerCase().includes(query));
-  const shown = matches.slice(0, limit);
-  events.replaceChildren(...shown.map(makeEvent));
+  events.replaceChildren(...matches.slice(0, pageSize).map(makeEvent));
   renderActiveRepos(matches);
-  more.hidden = shown.length >= matches.length;
-  if (shown.length) status.textContent = "Showing " + count.format(shown.length) + " of " + count.format(matches.length) + " events · UTC";
-  else status.textContent = query || filter !== "all" ? "No events match these filters." : "No matching public events in this snapshot.";
+  syncEventCount();
+}
+
+function syncEventCount() {
+  const shown = events.childElementCount;
+  more.hidden = shown >= matches.length;
+  moreObserver?.unobserve(more);
+  if (!more.hidden) moreObserver?.observe(more);
+  if (shown) status.textContent = "Showing " + count.format(shown) + " of " + count.format(matches.length) + " events · UTC";
+  else status.textContent = search.value.trim() || filter !== "all"
+    ? "No events match these filters." : "No matching public events in this snapshot.";
+}
+
+function appendEvents(moveFocus = false) {
+  const offset = events.childElementCount;
+  const next = matches.slice(offset, offset + pageSize);
+  if (!next.length) return;
+  events.append(...next.map(makeEvent));
+  syncEventCount();
+  if (moveFocus) events.children[offset]?.querySelector("h3 a")?.focus();
 }
 
 function renderChart() {
@@ -192,7 +217,10 @@ async function loadFeed(manual = false) {
         newEvents.hidden = false;
       }
     } else if (manual && queued) applySnapshot(queued);
-    if (manual && current && !status.textContent.endsWith(" · Snapshot checked")) status.textContent += " · Snapshot checked";
+    if (manual && current) {
+      syncEventCount();
+      status.textContent += " · Snapshot checked";
+    }
   } catch {
     lastError = true;
     if (!current) {
@@ -212,17 +240,11 @@ for (const button of typeButtons) {
   button.addEventListener("click", () => {
     filter = button.dataset.filter;
     for (const item of typeButtons) item.setAttribute("aria-pressed", String(item === button));
-    limit = pageSize;
     renderEvents();
   });
 }
-search.addEventListener("input", () => { limit = pageSize; renderEvents(); });
-more.addEventListener("click", () => {
-  const firstNew = events.children.length;
-  limit += pageSize;
-  renderEvents();
-  events.children[firstNew]?.querySelector("h3 a")?.focus();
-});
+search.addEventListener("input", renderEvents);
+more.addEventListener("click", () => appendEvents(true));
 newEvents.addEventListener("click", () => {
   if (queued) applySnapshot(queued);
   refresh.focus();

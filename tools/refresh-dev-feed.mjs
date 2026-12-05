@@ -1,7 +1,7 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
-  COMMIT_HASH, MAX_EVENTS, MAX_REPOSITORIES, REPOSITORY_NAME, WINDOW_DAYS, parseFeed,
+  COMMIT_HASH, MAX_EVENTS, MAX_REPOSITORIES, REPOSITORY_NAME, WINDOW_DAYS, parseFeed, safeHeadline,
 } from "../dev/feed-model.mjs";
 
 const API = "https://api.github.com";
@@ -60,9 +60,15 @@ async function boundedJson(response, limit) {
 }
 
 let rateLimited = false;
-async function github(path) {
+async function github(path, query) {
   if (rateLimited) throw new ApiError(429, true);
-  const response = await fetch(API + path, { headers, redirect: "error", signal: AbortSignal.timeout(12000) });
+  const options = { headers, redirect: "error", signal: AbortSignal.timeout(12000) };
+  if (query) {
+    options.method = "POST";
+    options.headers = { ...headers, "Content-Type": "application/json" };
+    options.body = JSON.stringify({ query });
+  }
+  const response = await fetch(API + path, options);
   if (!response.ok) {
     rateLimited ||= response.status === 429 || Boolean(response.headers.get("retry-after"))
       || response.headers.get("x-ratelimit-remaining") === "0";
@@ -157,25 +163,117 @@ function normalizeEvent(item, repo) {
   const event = { id: String(item.id), repo: repo.name, at: new Date(at).toISOString() };
   const payload = item.payload || {};
   if (item.type === "PushEvent" && /^refs\/heads\//.test(payload.ref)) {
-    return { ...event, kind: "push", action: "pushed", ...(COMMIT_HASH.test(payload.head) ? { sha: payload.head } : {}) };
+    const sha = COMMIT_HASH.test(payload.head) && payload.head !== "0".repeat(40) ? payload.head : undefined;
+    return { ...event, kind: "push", action: "pushed", sha };
   }
   if (item.type === "PullRequestEvent" && ["opened", "reopened", "closed"].includes(payload.action)) {
     const number = payload.number ?? payload.pull_request?.number;
     if (!Number.isSafeInteger(number) || number <= 0) return;
     const action = payload.action === "closed" && payload.pull_request?.merged === true ? "merged" : payload.action;
-    return { ...event, kind: "pull", action, number };
+    return { ...event, kind: "pull", action, number, headline: safeHeadline(payload.pull_request?.title) };
   }
   if (item.type === "IssuesEvent" && ["opened", "reopened", "closed"].includes(payload.action)) {
     const number = payload.issue?.number;
     if (!Number.isSafeInteger(number) || number <= 0) return;
-    return { ...event, kind: "issue", action: payload.action, number };
+    return { ...event, kind: "issue", action: payload.action, number, headline: safeHeadline(payload.issue?.title) };
   }
   if (item.type === "ReleaseEvent" && ["published", "released"].includes(payload.action) && payload.release?.draft === false) {
     return { ...event, kind: "release", action: "published" };
   }
 }
 
-async function collect() {
+function headlineKey(event) {
+  return [event.repo.toLowerCase(), event.kind, event.sha || event.number].join(":");
+}
+
+async function enrichHeadlines(events, saved) {
+  const headlines = new Map();
+  const savedEvents = new Map();
+  for (const snapshot of saved) {
+    for (const event of snapshot?.events ?? []) {
+      if (!event.headline) continue;
+      if (event.kind === "push" && event.sha) headlines.set(headlineKey(event), event.headline);
+      else savedEvents.set(event.id, event);
+    }
+  }
+  const candidates = events.filter((event) => event.kind === "pull" || event.kind === "issue" || event.sha);
+  for (const event of candidates) {
+    if (event.headline) headlines.set(headlineKey(event), event.headline);
+  }
+  const pending = new Map();
+  for (const event of candidates) {
+    const key = headlineKey(event);
+    if (!headlines.has(key) && !pending.has(key)) pending.set(key, event);
+  }
+  const todo = [...pending.values()];
+  const deadline = Date.now() + 65000;
+  const batchSize = 32;
+  for (let start = 0; start < todo.length && Date.now() < deadline && !rateLimited; start += batchSize) {
+    const group = new Map();
+    for (const [index, event] of todo.slice(start, start + batchSize).entries()) {
+      if (!group.has(event.repo)) group.set(event.repo, []);
+      group.get(event.repo).push({ field: "e" + index, event });
+    }
+    const repos = [...group].map(([repo, refs], index) => ({ repo, refs, field: "r" + index }));
+    const selection = repos.map(({ repo, refs, field }) => {
+      const [owner, name] = repo.split("/").map((part) => JSON.stringify(part));
+      const objects = refs.map(({ field: key, event }) => {
+        if (event.sha) return key + ":object(expression:" + JSON.stringify(event.sha) + "){... on Commit{oid messageHeadline}}";
+        const type = event.kind === "pull" ? "pullRequest" : "issue";
+        return key + ":" + type + "(number:" + event.number + "){number title}";
+      });
+      return field + ":repository(owner:" + owner + ",name:" + name + "){nameWithOwner visibility " + objects.join(" ") + "}";
+    }).join(" ");
+    try {
+      const { data } = await github("/graphql", "query{" + selection + "}");
+      if (!data?.data) break;
+      for (const { repo, refs, field } of repos) {
+        const result = data.data[field];
+        if (result?.visibility !== "PUBLIC" || result.nameWithOwner?.toLowerCase() !== repo.toLowerCase()) continue;
+        for (const { field: key, event } of refs) {
+          const record = result[key];
+          if (!record || (event.sha ? record.oid !== event.sha : record.number !== event.number)) continue;
+          // A screened-out headline must not be retried through a different endpoint.
+          headlines.set(headlineKey(event), safeHeadline(record.messageHeadline ?? record.title));
+        }
+      }
+    } catch {
+      break;
+    }
+  }
+
+  // Preserve the scheduled REST budget if a public GraphQL object is unavailable.
+  for (const event of todo.filter((item) => !headlines.has(headlineKey(item))).slice(0, 16)) {
+    if (rateLimited || Date.now() >= deadline) break;
+    const path = event.sha ? "/commits/" + event.sha
+      : (event.kind === "pull" ? "/pulls/" : "/issues/") + event.number;
+    try {
+      const response = await fetch(API + "/repos/" + event.repo + path, {
+        headers: { Accept: headers.Accept, "X-GitHub-Api-Version": headers["X-GitHub-Api-Version"] },
+        redirect: "error",
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (response.status === 403 || response.status === 429) break;
+        continue;
+      }
+      const data = await boundedJson(response, MAX_API_BYTES);
+      if (event.sha ? data.sha !== event.sha : data.number !== event.number) continue;
+      headlines.set(headlineKey(event), safeHeadline(event.sha ? data.commit?.message : data.title));
+    } catch {
+      // Keep the event and its GitHub link when no headline can be read.
+    }
+  }
+  return events.map((event) => {
+    const key = headlineKey(event);
+    const earlier = savedEvents.get(event.id);
+    const fallback = earlier && headlineKey(earlier) === key ? earlier.headline : undefined;
+    return { ...event, headline: headlines.has(key) ? headlines.get(key) : fallback };
+  });
+}
+
+async function collect(saved) {
   const { repositories, limitedSources } = await discover();
   const pending = repositories.slice(0, SCAN_LIMIT);
   const events = new Map();
@@ -209,7 +307,7 @@ async function collect() {
     coverage: { attempted: pending.length, scanned, limitedSources, sampledRepositories },
     repositories: repositories.map(({ name, source, fork, archived }) => ({ name, source, fork, archived }))
       .sort((a, b) => a.name.localeCompare(b.name, "en")),
-    events: recent,
+    events: await enrichHeadlines(recent, saved),
   });
 }
 
@@ -222,18 +320,33 @@ async function save(feed) {
 
 async function main() {
   if (!process.env.GH_TOKEN) throw new Error("Set GH_TOKEN for the public GitHub scan.");
+  let previous;
+  let staged;
+  try {
+    staged = parseFeed(JSON.parse(await readFile(output, "utf8")));
+  } catch {
+    // A local refresh can bootstrap an empty checkout.
+  }
+  if (process.env.GITHUB_ACTIONS === "true") {
+    try {
+      const response = await fetch(LIVE_FEED + "?previous=" + checkedAt, { redirect: "error", signal: AbortSignal.timeout(8000) });
+      if (response.ok) previous = parseFeed(await boundedJson(response, 800000));
+      else await response.body?.cancel();
+    } catch {
+      // The staged seed remains available if no previous publication can be read.
+    }
+  }
   let feed;
   try {
-    feed = await collect();
+    feed = await collect([staged, previous]);
   } catch (error) {
-    if (process.env.GITHUB_ACTIONS !== "true") throw error;
-    const response = await fetch(LIVE_FEED + "?fallback=" + checkedAt, { redirect: "error", signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw error;
-    feed = parseFeed(await boundedJson(response, 800000));
+    if (process.env.GITHUB_ACTIONS !== "true" || !previous) throw error;
+    feed = previous;
     console.warn("::warning::GitHub scan could not finish. Keeping the latest published snapshot.");
   }
   await save(feed);
   console.log("Scanned " + feed.coverage.scanned + " of " + feed.repositories.length + " public repositories. Snapshot contains " + feed.events.length + " events.");
+  console.log("Available public headlines: " + feed.events.filter((event) => event.headline).length + ".");
 }
 
 main().catch((error) => {
