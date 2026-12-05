@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=e942ba92355f">
-    <script src="./app.mjs?v=cfebaf99b1f8" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=6287e7e5d846">
+    <script src="./app.mjs?v=53f35b37c41d" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -48,7 +48,7 @@
           <div class="toolbar-search">
             <label class="search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
             <div class="toolbar-actions">
-              <button class="toolbar-action" id="clear-activity-filters" type="button" aria-controls="events active-repos">Clear Filters</button>
+              <button class="toolbar-action" id="clear-activity-filters" type="button" aria-controls="events active-repos" disabled>Clear Filters</button>
               <a class="toolbar-action" href="#catalog">Repo Index</a>
             </div>
           </div>
@@ -104,7 +104,7 @@
             <div class="toolbar-search">
               <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
               <div class="toolbar-actions">
-                <button class="toolbar-action" id="clear-catalog-filters" type="button" aria-controls="catalog-list">Clear Filters</button>
+                <button class="toolbar-action" id="clear-catalog-filters" type="button" aria-controls="catalog-list" disabled>Clear Filters</button>
                 <a class="toolbar-action" href="#activity">Activity</a>
               </div>
             </div>
