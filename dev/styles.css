@@ -117,7 +117,7 @@ h1 { margin: 0; font: 700 clamp(2.45rem, 5vw, 3.65rem)/1.05 var(--sans); letter-
 .copy-link { min-width: 5.6rem; justify-content: center; }
 .shared-filter-actions:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: inherit; }
 .shared-filter-actions .toolbar-action { color: var(--green); }
-.save-shared-filters { border-color: #4a6447; background: #253525; }
+.save-shared-filters:not(:disabled) { border-color: #4a6447; background: #253525; }
 .filter-save-status { align-self: center; color: var(--muted); font-size: .86rem; }
 .filter-save-status:empty { position: absolute; }
 .search :is(input, select) { width: 100%; min-height: 44px; min-width: 0; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--bg); color: var(--text); }

@@ -29,12 +29,14 @@ const filterSections = {
     key: "momentum-falls.activity-filters",
     controls: { search, category: categorySelect, type: typeSelect },
     sharedActions: byId("activity-shared-filter-actions"),
+    saveButton: byId("save-activity-filters"),
     saveStatus: byId("activity-filter-save-status"),
   },
   catalog: {
     key: "momentum-falls.catalog-filters",
     controls: { search: catalogSearch, category: catalogCategory, sort: catalogSort },
     sharedActions: byId("catalog-shared-filter-actions"),
+    saveButton: byId("save-catalog-filters"),
     saveStatus: byId("catalog-filter-save-status"),
   },
 };
@@ -63,34 +65,42 @@ let sharedFilterSections = new Set();
 const moreObserver = observeMore(more, appendEvents);
 const catalogMoreObserver = observeMore(catalogMore, appendCatalog);
 
-function restoreFilterControls(key, controls) {
+function readSavedFilterValues(key, { migrate = false } = {}) {
   let saved;
   try {
     const stored = localStorage.getItem(key);
     const previousSession = stored === null ? sessionStorage.getItem(key) : null;
     saved = JSON.parse(stored ?? previousSession);
-    if (previousSession !== null) localStorage.setItem(key, previousSession);
-    sessionStorage.removeItem(key);
+    if (migrate) {
+      if (previousSession !== null) localStorage.setItem(key, previousSession);
+      sessionStorage.removeItem(key);
+    }
   } catch {
     // A readable preference can still be applied if migration fails.
   }
-  return setFilterValues(controls, saved);
+  return saved;
+}
+
+function restoreFilterControls(key, controls) {
+  return setFilterValues(controls, readSavedFilterValues(key, { migrate: true }));
 }
 
 function defaultFilterValue(control) {
   return control.type === "search" ? control.defaultValue : control.options[0].value;
 }
 
+function validatedFilterValue(control, saved) {
+  if (control.type === "search" && typeof saved === "string") {
+    return saved.slice(0, control.maxLength).replace(/[\r\n]/g, "");
+  }
+  if (control.type !== "search" && [...control.options].some((option) => option.value === saved)) return saved;
+  return defaultFilterValue(control);
+}
+
 function setFilterValues(controls, values) {
   let changed = false;
   for (const [field, control] of Object.entries(controls)) {
-    const saved = values?.[field];
-    let value = defaultFilterValue(control);
-    if (control.type === "search") {
-      if (typeof saved === "string") value = saved.slice(0, control.maxLength);
-    } else if ([...control.options].some((option) => option.value === saved)) {
-      value = saved;
-    }
+    const value = validatedFilterValue(control, values?.[field]);
     if (control.value === value) continue;
     control.value = value;
     changed = true;
@@ -134,9 +144,21 @@ function restoreLinkedFilters(section, controls, params) {
   return setFilterValues(controls, values);
 }
 
+function syncSaveFilterButton(section) {
+  const { key, controls, saveButton } = filterSections[section];
+  if (!sharedFilterSections.has(section)) {
+    saveButton.disabled = true;
+    return;
+  }
+  const saved = readSavedFilterValues(key);
+  saveButton.disabled = Object.entries(controls).every(([field, control]) =>
+    control.value === validatedFilterValue(control, saved?.[field]));
+}
+
 function syncSharedFilterActions() {
   for (const [section, { sharedActions, saveStatus }] of Object.entries(filterSections)) {
     sharedActions.hidden = !sharedFilterSections.has(section);
+    syncSaveFilterButton(section);
     saveStatus.textContent = "";
   }
 }
@@ -185,10 +207,11 @@ function leaveSharedFilterView(section) {
 }
 
 function enableSaveSharedFilters(section) {
-  const { saveStatus } = filterSections[section];
+  const { saveButton, saveStatus } = filterSections[section];
   let feedbackTimer;
-  byId("save-" + section + "-filters").addEventListener("click", () => {
-    if (!sharedFilterSections.has(section)) return;
+  saveButton.addEventListener("click", () => {
+    syncSaveFilterButton(section);
+    if (saveButton.disabled) return;
     window.clearTimeout(feedbackTimer);
     if (!persistFilterControls(section)) {
       saveStatus.textContent = "Could not save filters.";
@@ -396,6 +419,7 @@ function applyActivityFilters() {
   const scrolledPastHeading = activitySection.getBoundingClientRect().top < 0;
   renderEvents();
   if (!sharedFilterSections.has("activity")) persistFilterControls("activity", clearActivityFilters.disabled);
+  syncSaveFilterButton("activity");
   updateFilterLinks("activity");
   if (scrolledPastHeading) activitySection.scrollIntoView({ block: "start" });
 }
@@ -478,6 +502,7 @@ function applyCatalogFilters() {
   const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
   renderCatalog();
   if (!sharedFilterSections.has("catalog")) persistFilterControls("catalog", clearCatalogFilters.disabled);
+  syncSaveFilterButton("catalog");
   updateFilterLinks("catalog");
   if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
 }
@@ -670,6 +695,11 @@ for (const section of Object.keys(filterSections)) {
   enableSaveSharedFilters(section);
 }
 window.addEventListener("hashchange", followFilterLink);
+window.addEventListener("storage", ({ key }) => {
+  for (const section of sharedFilterSections) {
+    if (key === null || filterSections[section].key === key) syncSaveFilterButton(section);
+  }
+});
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
 window.setInterval(() => { if (!document.hidden) loadFeed(); }, poll);

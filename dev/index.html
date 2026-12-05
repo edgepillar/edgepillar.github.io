@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=e330e54f50ba">
-    <script src="./app.mjs?v=3b68d8b99bed" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=42b0517c9103">
+    <script src="./app.mjs?v=599391e06575" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -53,7 +53,7 @@
               <a class="toolbar-action" href="#catalog">Repo Index</a>
               <div class="shared-filter-actions" id="activity-shared-filter-actions" hidden>
                 <button class="toolbar-action" id="use-saved-activity-filters" type="button" aria-controls="events active-repos">Use Saved Filters</button>
-                <button class="toolbar-action save-shared-filters" id="save-activity-filters" type="button">Save These Filters</button>
+                <button class="toolbar-action save-shared-filters" id="save-activity-filters" type="button" disabled>Save These Filters</button>
               </div>
               <span class="filter-save-status" id="activity-filter-save-status" role="status"></span>
             </div>
@@ -115,7 +115,7 @@
                 <a class="toolbar-action" href="#activity">Activity</a>
                 <div class="shared-filter-actions" id="catalog-shared-filter-actions" hidden>
                   <button class="toolbar-action" id="use-saved-catalog-filters" type="button" aria-controls="catalog-list">Use Saved Filters</button>
-                  <button class="toolbar-action save-shared-filters" id="save-catalog-filters" type="button">Save These Filters</button>
+                  <button class="toolbar-action save-shared-filters" id="save-catalog-filters" type="button" disabled>Save These Filters</button>
                 </div>
                 <span class="filter-save-status" id="catalog-filter-save-status" role="status"></span>
               </div>
