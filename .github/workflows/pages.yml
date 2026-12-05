@@ -39,6 +39,7 @@ jobs:
           cp alien-backdrop.mjs _site/
           cp assets/wordmark.svg assets/favicon.svg assets/apple-touch-icon.png assets/momentum-falls.png _site/assets/
           cp dev/index.html dev/styles.css dev/app.mjs dev/feed-model.mjs dev/view-helpers.mjs dev/feed.json _site/dev/
+          cp dev/volume-history.mjs dev/volume-history.json _site/dev/
           cp dev/fonts/space-grotesk-latin-wght-normal.woff2 dev/fonts/space-grotesk-OFL.txt _site/dev/fonts/
           cp dev/fonts/jetbrains-mono-latin-wght-normal.woff2 dev/fonts/jetbrains-mono-OFL.txt _site/dev/fonts/
           touch _site/.nojekyll
@@ -70,6 +71,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node tools/refresh-repositories.mjs _site || echo "::warning::Repository refresh failed; publishing the saved snapshot."
+      - name: Refresh historical event volume
+        if: steps.zenon.outputs.publish == 'true'
+        run: |
+          node tools/refresh-volume-history.mjs _site/dev/feed.json _site/dev/volume-history.json || echo "::warning::GH Archive refresh failed; publishing the saved history."
       - name: Upload public files
         if: steps.zenon.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

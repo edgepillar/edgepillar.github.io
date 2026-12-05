@@ -42,6 +42,8 @@ The workflow targets a 30-minute refresh interval. GitHub Actions checks whether
 
 Event volume offers 7-, 14-, and 30-day views. It counts sampled public events across the index before the 1,500-event activity list limit and follows the activity filters. The 30-day view becomes available once a snapshot includes the aggregated counts.
 
+The 90-day and one-year views use daily public event counts from [GH Archive](https://www.gharchive.org/) via the [ClickHouse public dataset](https://clickhouse.com/demos/explore-github-with-clickhouse-powered-real-time-analytics). Each historical view identifies its source and latest covered UTC date. Pages refreshes the archived counts when the UTC date advances and reuses the latest saved history if the archive is unavailable. The archive fetch requires no GitHub API quota.
+
 The collector uses the workflow token by default. It paces requests, reads the REST, Search, and GraphQL budgets, and keeps a reserve in each bucket. The Actions cache stores screened public event pages and their ETags. Authenticated HTTP 304 responses reuse the cached page without consuming primary REST quota. If a cold cache or unusually busy period leaves too little quota, the last good snapshot stays live and the next due run retries with the pages already collected. An optional `ZENON_FEED_TOKEN` Actions secret can supply a dedicated read-only GitHub token with a larger quota.
 
 The repository index combines owner or repository search with the same eight categories as the activity feed. It sorts by the last GitHub push by default and also offers sorting by total GitHub stars. Matching repositories load in batches as visitors scroll through the index.

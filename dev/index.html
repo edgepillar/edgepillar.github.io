@@ -44,7 +44,7 @@
       }
     </script>
     <link rel="stylesheet" href="./styles.css?v=53c5cfa71f86">
-    <script src="./app.mjs?v=c4925b0d28fd" type="module"></script>
+    <script src="./app.mjs?v=af275a5dee08" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -131,6 +131,8 @@
                     <option value="7">Last 7 days</option>
                     <option value="14">Last 14 days</option>
                     <option value="30" disabled>Last 30 days</option>
+                    <option value="90">Last 90 days</option>
+                    <option value="365">Last year</option>
                   </select>
                 </label>
               </figcaption>
@@ -138,6 +140,7 @@
               <div class="chart" id="chart" role="group" aria-labelledby="chart-heading" aria-describedby="chart-summary"></div>
               <p class="chart-detail" id="chart-detail" role="status" aria-live="polite"></p>
               <div class="chart-dates" id="chart-dates" aria-hidden="true"></div>
+              <p class="chart-dates" id="chart-source" hidden></p>
               <ul class="legend" aria-label="Chart colors">
                 <li data-kind="push">Push</li>
                 <li data-kind="pull">Pull request</li>
@@ -161,7 +164,7 @@
         <p>Discovery combines a curated repository list, public ecosystem accounts, and GitHub searches for Zenon project names, topics, and descriptions. Repositories that are private, unindexed, or hard to identify may be absent.</p>
         <p>All public repositories from <a href="https://github.com/Zeno-L2" target="_blank" rel="noopener noreferrer">Zeno L2<span class="sr-only"> (opens in a new tab)</span></a> and <a href="https://github.com/Zenoglyphs-VM" target="_blank" rel="noopener noreferrer">Zenoglyphs VM<span class="sr-only"> (opens in a new tab)</span></a> are indexed. Extension-chain projects are grouped under L2 &amp; Extension Chains.</p>
         <p>Category counts show repositories with events in the current snapshot. Reviewed repositories are categorized by content, and forks follow their upstream projects. Name and description rules place unreviewed repositories, with Community &amp; Apps as the default.</p>
-        <p>GitHub scans target a 30-minute interval. This page checks for newer snapshots every minute while visible. Event volume covers up to 30 days of sampled public activity. The activity list keeps the newest 1,500 matching events within 14 days.</p>
+        <p>GitHub scans target a 30-minute interval. This page checks for newer snapshots every minute while visible. Event volume uses GitHub's recent public event sample and <a href="https://www.gharchive.org/" target="_blank" rel="noopener noreferrer">GH Archive</a> for longer ranges. The activity list keeps the newest 1,500 matching events within 14 days.</p>
         <details id="coverage-details" hidden>
           <summary>Discovery and sampling details</summary>
           <div id="coverage-limits"></div>
