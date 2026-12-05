@@ -285,25 +285,37 @@ async function enrichHeadlines(events, saved) {
   });
 }
 
-async function loadLatestReleases(events) {
-  const repositories = [...new Set(events.map((event) => event.repo))];
+async function loadLatestReleases(repositories, saved) {
+  const [previous] = saved.filter(Boolean).sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
+  const cached = new Map(previous?.repositories.map((repo) => [repo.name.toLowerCase(), repo.release]));
   const releases = new Map();
+  for (const { name } of repositories) {
+    const release = cached.get(name.toLowerCase());
+    if (release) releases.set(name, release);
+  }
+  let checked = 0;
   const batchSize = 24;
-  const deadline = Date.now() + 45000;
+  const deadline = Date.now() + 90000;
   for (let start = 0; start < repositories.length && Date.now() < deadline && !rateLimited; start += batchSize) {
     const batch = repositories.slice(start, start + batchSize);
-    const fields = batch.map((repo, index) => {
-      const [owner, name] = repo.split("/").map((part) => JSON.stringify(part));
-      return "r" + index + ":repository(owner:" + owner + ",name:" + name + "){nameWithOwner visibility "
+    const fields = batch.map(({ name }, index) => {
+      const [owner, repository] = name.split("/").map((part) => JSON.stringify(part));
+      return "r" + index + ":repository(owner:" + owner + ",name:" + repository + "){nameWithOwner visibility "
         + "releases(first:8,orderBy:{field:CREATED_AT,direction:DESC}){nodes{tagName isDraft isPrerelease publishedAt}}}";
     });
     try {
       const { data } = await github("/graphql", "query{" + fields.join(" ") + "}");
-      if (!data?.data) break;
-      for (const [index, repo] of batch.entries()) {
+      if (!data?.data) continue;
+      for (const [index, { name }] of batch.entries()) {
         const result = data.data["r" + index];
-        if (result?.visibility !== "PUBLIC" || result.nameWithOwner?.toLowerCase() !== repo.toLowerCase()
-          || !Array.isArray(result.releases?.nodes)) continue;
+        if (result === undefined) continue;
+        if (result?.visibility !== "PUBLIC" || result.nameWithOwner?.toLowerCase() !== name.toLowerCase()) {
+          releases.delete(name);
+          continue;
+        }
+        if (!Array.isArray(result.releases?.nodes)) continue;
+        checked += 1;
+        releases.delete(name);
         const latest = result.releases.nodes
           .filter((entry) => entry?.isDraft === false && Number.isFinite(Date.parse(entry.publishedAt)))
           .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))[0];
@@ -313,12 +325,13 @@ async function loadLatestReleases(events) {
           prerelease: latest.isPrerelease,
           publishedAt: new Date(latest.publishedAt).toISOString(),
         });
-        if (safe) releases.set(repo, safe);
+        if (safe) releases.set(name, safe);
       }
     } catch {
-      break;
+      // Keep the last known release for a batch whose lookup could not finish.
     }
   }
+  console.log("Checked release metadata for " + checked + " of " + repositories.length + " indexed repositories.");
   return releases;
 }
 
@@ -350,7 +363,8 @@ async function collect(saved) {
   if (rateLimited || scanned < pending.length * 0.8) throw new Error("GitHub activity scan was interrupted.");
   const recent = [...events.values()]
     .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)).slice(0, MAX_EVENTS);
-  const releases = await loadLatestReleases(recent);
+  const headlines = await enrichHeadlines(recent, saved);
+  const releases = await loadLatestReleases(repositories, saved);
   return parseFeed({
     version: 1,
     scannedAt: new Date(checkedAt).toISOString(),
@@ -359,7 +373,7 @@ async function collect(saved) {
       name, source, fork, archived, description, language, stars, release: releases.get(name),
     }))
       .sort((a, b) => a.name.localeCompare(b.name, "en")),
-    events: await enrichHeadlines(recent, saved),
+    events: headlines,
   });
 }
 
@@ -399,7 +413,7 @@ async function main() {
   await save(feed);
   console.log("Scanned " + feed.coverage.scanned + " of " + feed.repositories.length + " public repositories. Snapshot contains " + feed.events.length + " events.");
   console.log("Available public headlines: " + feed.events.filter((event) => event.headline).length + ".");
-  console.log("Available release tags for active repositories: " + feed.repositories.filter((repo) => repo.release).length + ".");
+  console.log("Available release tags for indexed repositories: " + feed.repositories.filter((repo) => repo.release).length + ".");
 }
 
 main().catch((error) => {

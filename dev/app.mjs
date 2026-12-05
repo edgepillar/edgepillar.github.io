@@ -81,46 +81,49 @@ function makeEvent(event) {
   return item;
 }
 
+function makeRepositoryCard(repo, recentActivity) {
+  const item = node("li", undefined, "repo-card");
+  const url = "https://github.com/" + repo.name;
+  const heading = node("div", undefined, "repo-card-heading");
+  heading.append(link(repo.name, url, "repo-link"));
+  if (repo.release) {
+    const { tag, prerelease } = repo.release;
+    const tagPath = tag.split("/").map(encodeURIComponent).join("/");
+    const release = link((prerelease ? "Pre · " : "") + tag, url + "/releases/tag/" + tagPath, "release-tag");
+    release.dataset.prerelease = String(prerelease);
+    release.title = prerelease ? "GitHub pre-release" : "GitHub release";
+    heading.append(release);
+  }
+  item.append(heading);
+  if (repo.description) item.append(node("p", repo.description, "repo-description"));
+
+  const facts = node("div", undefined, "repo-meta");
+  if (repo.language) facts.append(node("span", repo.language, "repo-language"));
+  if (repo.stars !== undefined) {
+    const stars = node("span", undefined, "repo-stars");
+    const icon = node("span", "★ ");
+    icon.setAttribute("aria-hidden", "true");
+    stars.append(icon, node("span", count.format(repo.stars)), node("span", " GitHub stars", "sr-only"));
+    facts.append(stars);
+  }
+  if (recentActivity) facts.append(recentActivity);
+  if (facts.childElementCount) item.append(facts);
+  return item;
+}
+
 function renderActiveRepos(matches) {
   const activity = new Map();
   for (const { repo, at } of matches) {
     const key = repo.toLowerCase();
-    if (!activity.has(key)) activity.set(key, { repo, at, total: 0 });
+    if (!activity.has(key)) activity.set(key, { key, at, total: 0 });
     activity.get(key).total += 1;
   }
   const latest = [...activity.values()].slice(0, 4);
   byId("active-status").textContent = latest.length + " of " + count.format(activity.size);
-  byId("active-repos").replaceChildren(...latest.map(({ repo, at, total }) => {
-    const item = node("li");
-    const info = repositories.get(repo.toLowerCase());
-    const url = "https://github.com/" + repo;
-    const heading = node("div", undefined, "active-card-heading");
-    heading.append(link(repo, url, "repo-link"));
-    if (info?.release) {
-      const { tag, prerelease } = info.release;
-      const tagPath = tag.split("/").map(encodeURIComponent).join("/");
-      const release = link((prerelease ? "Pre · " : "") + tag, url + "/releases/tag/" + tagPath, "release-tag");
-      release.dataset.prerelease = String(prerelease);
-      release.title = prerelease ? "GitHub pre-release" : "GitHub release";
-      heading.append(release);
-    }
-    item.append(heading);
-    if (info?.description) item.append(node("p", info.description, "active-description"));
-
-    const facts = node("div", undefined, "active-meta");
-    if (info?.language) facts.append(node("span", info.language, "repo-language"));
-    if (info?.stars !== undefined) {
-      const stars = node("span", undefined, "repo-stars");
-      const icon = node("span", "★ ");
-      icon.setAttribute("aria-hidden", "true");
-      stars.append(icon, node("span", count.format(info.stars)), node("span", " GitHub stars", "sr-only"));
-      facts.append(stars);
-    }
+  byId("active-repos").replaceChildren(...latest.map(({ key, at, total }) => {
     const recentActivity = node("span", undefined, "active-recency");
     recentActivity.append(node("span", count.format(total) + (total === 1 ? " event" : " events") + " · "), time(at));
-    facts.append(recentActivity);
-    item.append(facts);
-    return item;
+    return makeRepositoryCard(repositories.get(key), recentActivity);
   }));
 }
 
@@ -190,10 +193,10 @@ function renderCatalog() {
   const found = current.repositories.filter((repo) => repo.name.toLowerCase().includes(query));
   byId("catalog-status").textContent = count.format(found.length) + " indexed repositories" + (query ? " match this filter." : ".");
   byId("catalog-list").replaceChildren(...found.map((repo) => {
-    const item = node("li");
+    const item = makeRepositoryCard(repo);
     const group = repositories.get(repo.name.toLowerCase())?.category;
     const details = [REPOSITORY_CATEGORIES[group], sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
-    item.append(link(repo.name, "https://github.com/" + repo.name), node("small", details.join(" · ")));
+    item.append(node("small", details.join(" · "), "catalog-context"));
     return item;
   }));
 }
@@ -312,6 +315,7 @@ newEvents.addEventListener("click", () => {
 catalog.addEventListener("toggle", renderCatalog);
 catalogSearch.addEventListener("input", renderCatalog);
 document.querySelector(".index-link").addEventListener("click", () => { catalog.open = true; });
+if (location.hash === "#catalog") catalog.open = true;
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
 window.setInterval(() => { if (!document.hidden) loadFeed(); }, poll);
