@@ -22,6 +22,7 @@ const files = new Map([
   ["/dev/styles.css", ["dev/styles.css", "text/css; charset=utf-8"]],
   ["/dev/app.mjs", ["dev/app.mjs", "text/javascript; charset=utf-8"]],
   ["/dev/feed-model.mjs", ["dev/feed-model.mjs", "text/javascript; charset=utf-8"]],
+  ["/dev/view-helpers.mjs", ["dev/view-helpers.mjs", "text/javascript; charset=utf-8"]],
   ["/dev/feed.json", ["dev/feed.json", "application/json; charset=utf-8"]],
   ["/dev/fonts/space-grotesk-latin-wght-normal.woff2", ["dev/fonts/space-grotesk-latin-wght-normal.woff2", "font/woff2"]],
   ["/dev/fonts/jetbrains-mono-latin-wght-normal.woff2", ["dev/fonts/jetbrains-mono-latin-wght-normal.woff2", "font/woff2"]],

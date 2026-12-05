@@ -1,11 +1,13 @@
 import {
   EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, VOLUME_BUCKET_MS,
-  createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
-} from "./feed-model.mjs?v=683364b6e00c";
+  activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
+} from "./feed-model.mjs?v=2be53eb28a27";
+import { appendFormattedRepoName, fetchSnapshot, formatScanTime } from "./view-helpers.mjs?v=9024164e4861";
 import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
 
 const byId = (id) => document.getElementById(id);
 const activitySection = byId("activity");
+const categoryFilters = byId("category-filters");
 const events = byId("events");
 const search = byId("search");
 const categorySelect = byId("activity-category");
@@ -26,6 +28,7 @@ const catalogStatus = byId("catalog-status");
 const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
 const activeMore = byId("active-more");
+const chart = byId("chart");
 const timeZone = byId("time-zone");
 const toggleRefresh = byId("toggle-refresh");
 const filterSections = {
@@ -68,7 +71,8 @@ const pageSize = 16;
 const catalogPageSize = 16;
 const poll = 60000;
 const activePageSize = 4;
-const activityPagination = createAutoPagination();
+const compactActivity = window.matchMedia("(max-width: 960px)");
+const activityPagination = createAutoPagination(activityAutoLoadLimit(compactActivity.matches));
 const catalogPagination = createAutoPagination();
 let current;
 let queued;
@@ -246,6 +250,7 @@ function restorePageFilters(link, initial = false) {
 
 function useSavedFilters(section) {
   if (!sharedFilterSections.has(section)) return;
+  const scrolledPastHeading = byId(section).getBoundingClientRect().top < 0;
   const { key, controls } = filterSections[section];
   restoreFilterControls(key, controls);
   if (section === "activity") {
@@ -254,14 +259,15 @@ function useSavedFilters(section) {
   } else {
     renderCatalog();
   }
-  leaveSharedFilterView(section);
+  leaveSharedFilterView(section, scrolledPastHeading);
 }
 
-function leaveSharedFilterView(section) {
+function leaveSharedFilterView(section, focusHeading = false) {
   sharedFilterSections.delete(section);
   syncSharedFilterActions();
   updateFilterLinks(section);
-  filterSections[section].controls.search.focus({ preventScroll: true });
+  if (focusHeading) showSection(section);
+  else filterSections[section].controls.search.focus({ preventScroll: true });
 }
 
 function enableSaveSharedFilters(section) {
@@ -372,7 +378,7 @@ function showSection(section, focus = true) {
   }
   setCurrentSection(section);
   target.scrollIntoView({ block: "start", behavior: "instant" });
-  if (focus) (target === catalog ? catalog.querySelector("summary") : target).focus({ preventScroll: true });
+  if (focus) byId(section + "-heading")?.focus({ preventScroll: true });
 }
 
 function followFilterLink() {
@@ -412,7 +418,9 @@ function node(tag, text, className) {
 }
 
 function link(label, href, className) {
-  const anchor = node("a", label, className);
+  const anchor = node("a", undefined, className);
+  if (className === "repo-link") appendFormattedRepoName(anchor, label);
+  else anchor.textContent = label;
   anchor.href = href;
   anchor.target = "_blank";
   anchor.rel = "noopener noreferrer";
@@ -433,11 +441,12 @@ function updateTime(element) {
   element.title = formatted + " · " + element.dateTime;
   if (element.hasAttribute("data-relative")) {
     element.replaceChildren(document.createTextNode(relativeTime(element.dateTime)), node("span", ", " + formatted, "sr-only"));
-  } else element.textContent = formatted;
+  } else element.textContent = element.id === "scan-time" ? formatScanTime(element.dateTime, timeZone.value) : formatted;
 }
 
-function time(at, relative = false) {
+function time(at, { relative = false, id } = {}) {
   const result = node("time");
+  if (id) result.id = id;
   result.dateTime = at;
   result.toggleAttribute("data-relative", relative);
   updateTime(result);
@@ -454,15 +463,15 @@ function makeEvent(event) {
   if (event.kind === "push" && event.sha) label = "Commit";
   if (event.kind === "pull") label = event.action === "merged" ? "Merged PR" : "PR " + event.action;
   if (event.kind === "issue") label = "Issue " + event.action;
-  meta.append(node("span", label, "event-type"), repo, time(event.at, true));
+  if (event.number) label += "\u00a0#" + event.number;
+  meta.append(node("span", label, "event-type"), repo, time(event.at, { relative: true }));
   const title = node("h3");
-  const fallback = EVENT_LABELS[event.kind][event.action] + (event.number ? " #" + event.number : "");
+  const fallback = EVENT_LABELS[event.kind][event.action];
   const headline = link(event.headline || fallback, eventUrl(event));
   title.append(headline);
   const detail = node("div", undefined, "event-detail");
   detail.append(title);
   if (event.sha) detail.append(node("code", event.sha.slice(0, 8), "hash"));
-  if (event.headline && event.number) detail.append(node("span", "#" + event.number, "hash"));
   if (repositories.get(event.repo.toLowerCase())?.fork) detail.append(node("span", "Fork", "fork"));
   card.append(meta, detail);
   item.append(card);
@@ -475,14 +484,14 @@ function makeRepositoryCard(repo, recentActivity) {
   const heading = node("div", undefined, "repo-card-heading");
   if (recentActivity) {
     const selected = search.value.trim().toLowerCase() === repo.name.toLowerCase();
-    const filterRepo = node("button", repo.name, "repo-link repo-filter");
+    const filterRepo = node("button", undefined, "repo-link repo-filter");
+    appendFormattedRepoName(filterRepo, repo.name);
     filterRepo.type = "button";
     filterRepo.setAttribute("aria-pressed", String(selected));
     filterRepo.setAttribute("aria-controls", "events");
     filterRepo.addEventListener("click", () => {
       search.value = selected ? "" : repo.name;
-      applyActivityFilters();
-      search.focus({ preventScroll: true });
+      if (!applyActivityFilters()) search.focus({ preventScroll: true });
     });
     const external = link("↗", url, "repo-external");
     external.setAttribute("aria-label", "Open " + repo.name + " on GitHub (opens in a new tab)");
@@ -499,7 +508,11 @@ function makeRepositoryCard(repo, recentActivity) {
     heading.append(release);
   }
   item.append(heading);
-  if (repo.description) item.append(node("p", repo.description, "repo-description"));
+  if (repo.description) {
+    const description = node("p", repo.description, "repo-description");
+    if (recentActivity) description.title = repo.description;
+    item.append(description);
+  }
 
   const facts = node("div", undefined, "repo-meta");
   if (repo.language) facts.append(node("span", repo.language, "repo-language"));
@@ -529,7 +542,7 @@ function renderActiveRepos() {
   activeMore.textContent = expandedActive ? "Show fewer" : "Show all active (" + count.format(activity.size) + ")";
   byId("active-repos").replaceChildren(...latest.map(({ key, at, total }) => {
     const recentActivity = node("span", undefined, "active-recency");
-    recentActivity.append(node("span", count.format(total) + (total === 1 ? " event" : " events") + " · "), time(at, true));
+    recentActivity.append(node("span", count.format(total) + (total === 1 ? " event" : " events") + " · "), time(at, { relative: true }));
     return makeRepositoryCard(repositories.get(key), recentActivity);
   }));
 }
@@ -547,14 +560,15 @@ function renderEvents() {
   syncEventCount();
 }
 
-function applyActivityFilters() {
+function applyActivityFilters(focusHeading = true) {
   const scrolledPastHeading = activitySection.getBoundingClientRect().top < 0;
   setCurrentSection("activity");
   renderEvents();
   if (!sharedFilterSections.has("activity")) persistFilterControls("activity", clearActivityFilters.disabled);
   syncSaveFilterButton("activity");
   updateFilterLinks("activity");
-  if (scrolledPastHeading) showSection("activity", false);
+  if (scrolledPastHeading) showSection("activity", focusHeading);
+  return scrolledPastHeading;
 }
 
 function syncActivityFilterButtons() {
@@ -568,7 +582,7 @@ function selectActivityFilters(nextCategory, nextType) {
   categorySelect.value = nextCategory;
   typeSelect.value = nextType;
   syncActivityFilterButtons();
-  applyActivityFilters();
+  return applyActivityFilters();
 }
 
 function syncEventCount() {
@@ -590,7 +604,6 @@ function appendEvents(moveFocus = false) {
 }
 
 function renderChart() {
-  const chart = byId("chart");
   const detail = byId("chart-detail");
   const end = Date.parse(current.scannedAt);
   const series = eventVolume(matches, current.scannedAt);
@@ -654,6 +667,35 @@ function renderChart() {
   byId("chart-dates").replaceChildren(node("span", calendar.format(series[0].start)), node("span", calendar.format(end)));
 }
 
+function enableChartScrubbing() {
+  let pointerId;
+  function selectAt(clientX) {
+    const { left, width } = chart.getBoundingClientRect();
+    const size = chart.childElementCount;
+    if (!width || !size) return;
+    const index = Math.max(0, Math.min(size - 1, Math.floor((clientX - left) / width * size)));
+    const bar = chart.children[index];
+    if (bar.getAttribute("aria-pressed") !== "true") bar.click();
+  }
+  chart.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    pointerId = event.pointerId;
+    if (event.pointerType !== "mouse") {
+      chart.setPointerCapture(pointerId);
+      selectAt(event.clientX);
+    }
+  });
+  chart.addEventListener("pointermove", (event) => {
+    if (event.pointerId === pointerId) selectAt(event.clientX);
+  });
+  function end(event) {
+    if (event.pointerId === pointerId) pointerId = undefined;
+  }
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+  chart.addEventListener("lostpointercapture", end);
+}
+
 function renderCatalog() {
   clearCatalogFilters.disabled = catalogSearch.value === "" && catalogCategory.value === "all" && catalogSort.value === "recent";
   copyCatalogLink.disabled = clearCatalogFilters.disabled;
@@ -669,14 +711,15 @@ function renderCatalog() {
   appendCatalog(false, limit);
 }
 
-function applyCatalogFilters() {
+function applyCatalogFilters(focusHeading = true) {
   const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
   setCurrentSection("catalog");
   renderCatalog();
   if (!sharedFilterSections.has("catalog")) persistFilterControls("catalog", clearCatalogFilters.disabled);
   syncSaveFilterButton("catalog");
   updateFilterLinks("catalog");
-  if (scrolledPastHeading) showSection("catalog", false);
+  if (scrolledPastHeading) showSection("catalog", focusHeading);
+  return scrolledPastHeading;
 }
 
 function appendCatalog(moveFocus = false, limit = catalogPageSize) {
@@ -747,10 +790,11 @@ function applySnapshot(feed) {
     categoryCounts[group] = (categoryCounts[group] || 0) + 1;
   }
   for (const [key, { badge }] of categoryButtons) badge.textContent = count.format(categoryCounts[key] || 0);
+  syncCategoryOverflow();
   byId("repo-count").textContent = count.format(feed.repositories.length);
   byId("active-count").textContent = count.format(activeRepos.size);
   byId("event-count").textContent = count.format(feed.events.length);
-  byId("scan-time").replaceWith(Object.assign(time(feed.scannedAt), { id: "scan-time" }));
+  byId("scan-time").replaceWith(time(feed.scannedAt, { id: "scan-time" }));
   byId("coverage-status").textContent = [
     count.format(feed.coverage.scanned) + " of " + count.format(feed.repositories.length) + " indexed repositories scanned for events.",
     feed.coverage.limitedSources ? feed.coverage.limitedSources + " discovery sources were partial." : "",
@@ -771,12 +815,7 @@ async function loadFeed(manual = false) {
   loading = true;
   refresh.disabled = true;
   try {
-    const headers = {};
-    if (!manual && feedValidators.etag) headers["If-None-Match"] = feedValidators.etag;
-    else if (!manual && feedValidators.lastModified) headers["If-Modified-Since"] = feedValidators.lastModified;
-    const response = await fetch("./feed.json?v=" + Math.floor(Date.now() / poll), {
-      headers, cache: "no-store", signal: AbortSignal.timeout(12000),
-    });
+    const response = await fetchSnapshot(feedValidators, manual);
     if (response.status === 304 && current) {
       lastError = false;
       return;
@@ -827,7 +866,7 @@ for (const [key, label] of Object.entries({ all: "All repos", ...REPOSITORY_CATE
   button.append(node("span", label), badge);
   button.addEventListener("click", () => selectActivityFilters(key, filter));
   categoryButtons.set(key, { button, badge });
-  byId("category-filters").append(button);
+  categoryFilters.append(button);
   categorySelect.append(new Option(label, key));
 }
 
@@ -838,15 +877,14 @@ for (const button of typeButtons) {
 }
 categorySelect.addEventListener("change", () => selectActivityFilters(categorySelect.value, filter));
 typeSelect.addEventListener("change", () => selectActivityFilters(category, typeSelect.value));
-search.addEventListener("input", applyActivityFilters);
+search.addEventListener("input", () => applyActivityFilters(false));
 activeMore.addEventListener("click", () => {
   expandedActive = !expandedActive;
   renderActiveRepos();
 });
 clearActivityFilters.addEventListener("click", (event) => {
   search.value = "";
-  selectActivityFilters("all", "all");
-  if (event.detail === 0) search.focus({ preventScroll: true });
+  if (!selectActivityFilters("all", "all") && event.detail === 0) search.focus({ preventScroll: true });
 });
 more.addEventListener("click", () => appendEvents(true));
 newEvents.addEventListener("click", () => {
@@ -867,13 +905,12 @@ catalog.addEventListener("toggle", () => {
 for (const [key, label] of Object.entries(REPOSITORY_CATEGORIES)) {
   catalogCategory.append(new Option(label, key));
 }
-byId("catalog-controls").addEventListener("input", applyCatalogFilters);
+byId("catalog-controls").addEventListener("input", (event) => applyCatalogFilters(event.target !== catalogSearch));
 clearCatalogFilters.addEventListener("click", (event) => {
   catalogSearch.value = "";
   catalogCategory.value = "all";
   catalogSort.value = "recent";
-  applyCatalogFilters();
-  if (event.detail === 0) catalogSearch.focus({ preventScroll: true });
+  if (!applyCatalogFilters() && event.detail === 0) catalogSearch.focus({ preventScroll: true });
 });
 catalogMore.addEventListener("click", () => appendCatalog(true));
 for (const { link, section } of sectionLinks) {
@@ -894,6 +931,18 @@ for (const { link, section } of sectionLinks) {
   });
 }
 const initialFilterLink = readFilterLink();
+function syncCategoryOverflow() {
+  const { scrollWidth, clientWidth, scrollLeft } = categoryFilters;
+  categoryFilters.parentElement.toggleAttribute("data-overflow-right", clientWidth > 0 && scrollWidth - clientWidth - scrollLeft > 1);
+}
+categoryFilters.addEventListener("scroll", syncCategoryOverflow, { passive: true });
+if (typeof ResizeObserver === "function") new ResizeObserver(syncCategoryOverflow).observe(categoryFilters);
+document.fonts?.ready.then(syncCategoryOverflow);
+compactActivity.addEventListener("change", ({ matches: compact }) => {
+  activityPagination.setLimit(activityAutoLoadLimit(compact));
+  syncObserver(moreObserver, more, activityPagination);
+});
+enableChartScrubbing();
 restorePageFilters(initialFilterLink, true);
 syncActivityFilterButtons();
 renderEvents();

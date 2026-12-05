@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline } from "../dev/feed-model.mjs";
+import { activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline } from "../dev/feed-model.mjs";
 
 const at = "2026-12-05T18:00:00.000Z";
 const scope = "owner/wallet";
@@ -99,6 +99,19 @@ test("automatic pagination is independent per list and resets only on changed fi
   assert.equal(activity.available, true);
 });
 
+test("activity auto-load is disabled at compact widths and preserves its budget on resize", () => {
+  const activity = createAutoPagination(activityAutoLoadLimit(true));
+  assert.equal(activity.available, false);
+  assert.equal(activity.take(), false);
+  activity.setLimit(activityAutoLoadLimit(false));
+  assert.equal(activity.take(), true);
+  activity.setLimit(activityAutoLoadLimit(true));
+  assert.equal(activity.take(), false);
+  activity.setLimit(activityAutoLoadLimit(false));
+  assert.equal(activity.take(), true);
+  assert.equal(activity.take(), false);
+});
+
 test("Momentum Falls references the current asset contents", () => {
   function versioned(path) {
     return path + "?v=" + createHash("sha256").update(file(path)).digest("hex").slice(0, 12);
@@ -107,6 +120,7 @@ test("Momentum Falls references the current asset contents", () => {
   const app = file("dev/app.mjs").toString();
   for (const path of ["dev/app.mjs", "dev/styles.css"]) assert.ok(html.includes("./" + versioned(path).slice(4)));
   assert.ok(app.includes("./" + versioned("dev/feed-model.mjs").slice(4)));
+  assert.ok(app.includes("./" + versioned("dev/view-helpers.mjs").slice(4)));
   assert.ok(app.includes("../" + versioned("repository-order.mjs")));
   for (const [path, width, height] of [["assets/apple-touch-icon.png", 180, 180], ["assets/momentum-falls.png", 1200, 630]]) {
     const image = file(path);

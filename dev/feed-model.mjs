@@ -192,11 +192,16 @@ export function eventVolume(events, scannedAt) {
   return series;
 }
 
+export function activityAutoLoadLimit(compact) {
+  return compact ? 0 : 2;
+}
+
 export function createAutoPagination(limit = 2) {
   let waves = 0;
   let filters;
   return {
     get available() { return waves < limit; },
+    setLimit(next) { limit = next; },
     take() {
       if (waves >= limit) return false;
       waves += 1;

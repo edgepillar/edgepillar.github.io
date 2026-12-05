@@ -43,8 +43,8 @@
         }
       }
     </script>
-    <link rel="stylesheet" href="./styles.css?v=6553f88df7fe">
-    <script src="./app.mjs?v=59395faebddc" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=21cf3262e70e">
+    <script src="./app.mjs?v=9e9d19746960" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -70,7 +70,7 @@
         <div><dt>Events · 14 days</dt><dd id="event-count">—</dd></div>
         <div><dt id="scan-time-label">Last GitHub scan · UTC</dt><dd><time id="scan-time">—</time></dd></div>
       </dl>
-      <section id="activity" class="activity" aria-labelledby="activity-heading" tabindex="-1">
+      <section id="activity" class="activity" aria-labelledby="activity-heading">
         <div class="feed-options">
           <p class="scan-state" role="status" aria-live="polite"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
           <button type="button" id="toggle-refresh" aria-label="Auto-refresh" aria-pressed="true">Auto-refresh on</button>
@@ -78,7 +78,7 @@
           <select id="time-zone"><option value="utc">UTC</option><option value="local">Local</option></select>
         </div>
         <div class="activity-filters sticky-controls" id="activity-filters">
-          <div id="category-filters" class="types categories" role="group" aria-label="Repository category"></div>
+          <div class="category-strip"><div id="category-filters" class="types categories" role="group" aria-label="Repository category"></div></div>
           <div class="types event-types" role="group" aria-label="Event type">
             <button type="button" data-filter="all" aria-pressed="true">All events</button>
             <button type="button" data-filter="push" aria-pressed="false">Pushes</button>
@@ -109,7 +109,7 @@
           <div class="stream">
             <div class="stream-header">
               <div class="stream-heading">
-                <h2 id="activity-heading">Recent activity</h2>
+                <h2 id="activity-heading" tabindex="-1">Recent activity</h2>
                 <button type="button" id="refresh">Refresh feed</button>
               </div>
               <p class="feed-status" id="feed-status" role="status">Loading the activity feed…</p>
@@ -119,14 +119,7 @@
             <button class="more" type="button" id="more" aria-controls="events" hidden>Load more activity</button>
             <noscript><p>This feed needs JavaScript to load and filter events. <a href="./feed.json">Read the JSON snapshot</a>.</p></noscript>
           </div>
-          <aside class="sidebar" aria-labelledby="active-heading">
-            <div class="sidebar-heading">
-              <h2 id="active-heading">Active repositories</h2>
-              <span id="active-status"></span>
-            </div>
-            <button type="button" class="active-more" id="active-more" aria-controls="active-repos" aria-expanded="false" hidden>Show all active</button>
-            <ul class="active-repos" id="active-repos"></ul>
-            <a class="index-link" href="#catalog">Browse repository index</a>
+          <aside class="sidebar" aria-labelledby="chart-heading active-heading">
             <figure class="activity-chart">
               <figcaption><span id="chart-heading">Event volume</span><span class="chart-window">Last 7 days</span></figcaption>
               <p id="chart-summary" class="sr-only">Loading event counts.</p>
@@ -140,11 +133,18 @@
                 <li data-kind="release">Release</li>
               </ul>
             </figure>
+            <div class="sidebar-heading">
+              <h2 id="active-heading">Active repositories</h2>
+              <span id="active-status"></span>
+              <button type="button" class="active-more" id="active-more" aria-controls="active-repos" aria-expanded="false" hidden>Show all active</button>
+            </div>
+            <ul class="active-repos" id="active-repos"></ul>
+            <a class="index-link" href="#catalog">Browse repository index</a>
           </aside>
         </div>
       </section>
-      <section id="coverage" class="coverage" aria-labelledby="coverage-heading" tabindex="-1">
-        <h2 id="coverage-heading">What this feed covers</h2>
+      <section id="coverage" class="coverage" aria-labelledby="coverage-heading">
+        <h2 id="coverage-heading" tabindex="-1">What this feed covers</h2>
         <p id="coverage-status">Repository coverage loads with the snapshot.</p>
         <p>Discovery combines a curated repository list, public ecosystem accounts, and GitHub searches for Zenon project names, topics, and descriptions. Repositories that are private, unindexed, or hard to identify may be absent.</p>
         <p>All public repositories from <a href="https://github.com/Zeno-L2" target="_blank" rel="noopener noreferrer">Zeno L2<span class="sr-only"> (opens in a new tab)</span></a> and <a href="https://github.com/Zenoglyphs-VM" target="_blank" rel="noopener noreferrer">Zenoglyphs VM<span class="sr-only"> (opens in a new tab)</span></a> are indexed. Extension-chain projects are grouped under L2 &amp; Extension Chains.</p>
@@ -154,8 +154,8 @@
           <summary>Discovery and sampling details</summary>
           <div id="coverage-limits"></div>
         </details>
-        <details id="catalog" tabindex="-1">
-          <summary>Browse the repository index</summary>
+        <details id="catalog">
+          <summary><h2 id="catalog-heading" tabindex="-1">Browse the repository index</h2></summary>
           <div class="catalog-controls sticky-controls" id="catalog-controls">
             <div class="toolbar-search">
               <div class="search"><label for="catalog-search">Find an indexed repository</label><input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="140" autocomplete="off"></div>
