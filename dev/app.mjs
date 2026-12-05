@@ -26,6 +26,7 @@ const activityFilterKey = "momentum-falls.activity-filters";
 const catalogFilterKey = "momentum-falls.catalog-filters";
 const activityFilterControls = { search, category: categorySelect, type: typeSelect };
 const catalogFilterControls = { search: catalogSearch, category: catalogCategory, sort: catalogSort };
+const sectionLinks = [...document.querySelectorAll('a[href^="#"]')].map((link) => ({ link, section: link.hash.slice(1) }));
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
 const categoryButtons = new Map();
 const kinds = { push: "Push", pull: "Pull request", issue: "Issue", release: "Release" };
@@ -60,12 +61,28 @@ function restoreFilterControls(key, controls) {
   } catch {
     // A readable preference can still be applied if migration fails.
   }
+  setFilterValues(controls, saved);
+}
+
+function defaultFilterValue(control) {
+  return control.type === "search" ? control.defaultValue : control.options[0].value;
+}
+
+function setFilterValues(controls, values) {
+  let changed = false;
   for (const [field, control] of Object.entries(controls)) {
-    const value = saved?.[field];
-    if (typeof value !== "string") continue;
-    if (control.type === "search") control.value = value.slice(0, control.maxLength);
-    else if ([...control.options].some((option) => option.value === value)) control.value = value;
+    const saved = values?.[field];
+    let value = defaultFilterValue(control);
+    if (control.type === "search") {
+      if (typeof saved === "string") value = saved.slice(0, control.maxLength);
+    } else if ([...control.options].some((option) => option.value === saved)) {
+      value = saved;
+    }
+    if (control.value === value) continue;
+    control.value = value;
+    changed = true;
   }
+  return changed;
 }
 
 function saveFilterControls(key, controls, isDefault) {
@@ -80,6 +97,56 @@ function saveFilterControls(key, controls, isDefault) {
   } catch {
     // Filtering remains available when browser storage is blocked.
   }
+}
+
+function readFilterLink() {
+  const [section, query] = location.hash.slice(1).split("?", 2);
+  return { section, params: new URLSearchParams(query) };
+}
+
+function restoreLinkedFilters(section, controls, params) {
+  const values = Object.fromEntries(Object.keys(controls).map((field) => [field, params.get(section + "-" + field)]));
+  return setFilterValues(controls, values);
+}
+
+function updateFilterLinks(section) {
+  const params = new URLSearchParams({ filters: "1" });
+  for (const [name, controls] of Object.entries({ activity: activityFilterControls, catalog: catalogFilterControls })) {
+    for (const [field, control] of Object.entries(controls)) {
+      if (control.value !== defaultFilterValue(control)) params.set(name + "-" + field, control.value);
+    }
+  }
+  const suffix = "?" + params.toString();
+  for (const item of sectionLinks) item.link.hash = item.section + suffix;
+  const hash = "#" + section + suffix;
+  if (location.hash !== hash) {
+    try {
+      history.replaceState(history.state, "", hash);
+    } catch {
+      // The section links still carry the current filters if history updates are restricted.
+    }
+  }
+}
+
+function showSection(section) {
+  const target = byId(section);
+  if (!target) return;
+  if (target === catalog) catalog.open = true;
+  target.scrollIntoView({ block: "start" });
+  target.focus({ preventScroll: true });
+}
+
+function followFilterLink() {
+  const { section, params } = readFilterLink();
+  if (params.get("filters") === "1") {
+    if (restoreLinkedFilters("activity", activityFilterControls, params)) {
+      syncActivityFilterButtons();
+      renderEvents();
+    }
+    if (restoreLinkedFilters("catalog", catalogFilterControls, params)) renderCatalog();
+  }
+  updateFilterLinks(section);
+  showSection(section);
 }
 
 function observeMore(button, append) {
@@ -201,19 +268,20 @@ function applyActivityFilters() {
   const scrolledPastHeading = activitySection.getBoundingClientRect().top < 0;
   renderEvents();
   saveFilterControls(activityFilterKey, activityFilterControls, clearActivityFilters.disabled);
+  updateFilterLinks("activity");
   if (scrolledPastHeading) activitySection.scrollIntoView({ block: "start" });
 }
 
 function syncActivityFilterButtons() {
+  category = categorySelect.value;
+  filter = typeSelect.value;
   for (const [id, { button }] of categoryButtons) button.setAttribute("aria-pressed", String(id === category));
   for (const button of typeButtons) button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
 }
 
 function selectActivityFilters(nextCategory, nextType) {
-  category = nextCategory;
-  filter = nextType;
-  categorySelect.value = category;
-  typeSelect.value = filter;
+  categorySelect.value = nextCategory;
+  typeSelect.value = nextType;
   syncActivityFilterButtons();
   applyActivityFilters();
 }
@@ -281,6 +349,7 @@ function applyCatalogFilters() {
   const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
   renderCatalog();
   saveFilterControls(catalogFilterKey, catalogFilterControls, clearCatalogFilters.disabled);
+  updateFilterLinks("catalog");
   if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
 }
 
@@ -317,6 +386,7 @@ function renderFreshness() {
 }
 
 function applySnapshot(feed) {
+  const firstSnapshot = !current;
   current = feed;
   queued = undefined;
   newEvents.hidden = true;
@@ -344,6 +414,7 @@ function applySnapshot(feed) {
   renderChart();
   renderEvents();
   renderCatalog();
+  if (firstSnapshot && catalog.open && readFilterLink().section === "catalog") catalog.scrollIntoView({ block: "start" });
 }
 
 async function loadFeed(manual = false) {
@@ -423,7 +494,7 @@ newEvents.addEventListener("click", () => {
 catalog.addEventListener("toggle", () => {
   if (catalog.open) {
     renderCatalog();
-    if (location.hash === "#catalog") catalog.scrollIntoView({ block: "start" });
+    if (readFilterLink().section === "catalog") catalog.scrollIntoView({ block: "start" });
   } else {
     catalogMoreObserver?.unobserve(catalogMore);
   }
@@ -440,17 +511,26 @@ clearCatalogFilters.addEventListener("click", (event) => {
   if (event.detail === 0) catalogSearch.focus({ preventScroll: true });
 });
 catalogMore.addEventListener("click", () => appendCatalog(true));
-for (const link of document.querySelectorAll('a[href="#catalog"]')) {
-  link.addEventListener("click", () => { catalog.open = true; });
+for (const { link, section } of sectionLinks) {
+  link.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (link.hash === location.hash) showSection(section);
+  });
 }
-restoreFilterControls(activityFilterKey, activityFilterControls);
-category = categorySelect.value;
-filter = typeSelect.value;
+const initialFilterLink = readFilterLink();
+if (initialFilterLink.params.get("filters") === "1") {
+  restoreLinkedFilters("activity", activityFilterControls, initialFilterLink.params);
+  restoreLinkedFilters("catalog", catalogFilterControls, initialFilterLink.params);
+} else {
+  restoreFilterControls(activityFilterKey, activityFilterControls);
+  restoreFilterControls(catalogFilterKey, catalogFilterControls);
+}
 syncActivityFilterButtons();
 renderEvents();
-restoreFilterControls(catalogFilterKey, catalogFilterControls);
 renderCatalog();
-if (location.hash === "#catalog") catalog.open = true;
+updateFilterLinks(initialFilterLink.section);
+if (initialFilterLink.section) showSection(initialFilterLink.section);
+window.addEventListener("hashchange", followFilterLink);
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
 window.setInterval(() => { if (!document.hidden) loadFeed(); }, poll);
