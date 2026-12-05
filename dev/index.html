@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=ee27e9c4ec17">
-    <script src="./app.mjs?v=599391e06575" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=67b46059145c">
+    <script src="./app.mjs?v=44133ab31557" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -52,7 +52,8 @@
               <button class="toolbar-action copy-link" id="copy-activity-link" type="button" data-copy-section="activity" disabled>Copy Link</button>
               <a class="toolbar-action" href="#catalog">Repo Index</a>
               <div class="shared-filter-actions" id="activity-shared-filter-actions" hidden>
-                <span class="shared-filters-label">Shared Filters</span>
+                <button class="shared-filters-trigger" id="activity-shared-filters-trigger" type="button" aria-expanded="false" aria-controls="activity-shared-filters-help" aria-describedby="activity-shared-filters-help"><span class="shared-filters-label">Shared Filters</span></button>
+                <p class="shared-filters-help" id="activity-shared-filters-help" hidden>These filters apply temporarily and preserve your saved preferences.</p>
                 <div class="shared-filter-buttons">
                   <button class="toolbar-action" id="use-saved-activity-filters" type="button" aria-controls="events active-repos">Use Saved Filters</button>
                   <button class="toolbar-action save-shared-filters" id="save-activity-filters" type="button" disabled>Save These Filters</button>
@@ -117,7 +118,8 @@
                 <button class="toolbar-action copy-link" id="copy-catalog-link" type="button" data-copy-section="catalog" disabled>Copy Link</button>
                 <a class="toolbar-action" href="#activity">Activity</a>
                 <div class="shared-filter-actions" id="catalog-shared-filter-actions" hidden>
-                  <span class="shared-filters-label">Shared Filters</span>
+                  <button class="shared-filters-trigger" id="catalog-shared-filters-trigger" type="button" aria-expanded="false" aria-controls="catalog-shared-filters-help" aria-describedby="catalog-shared-filters-help"><span class="shared-filters-label">Shared Filters</span></button>
+                  <p class="shared-filters-help" id="catalog-shared-filters-help" hidden>These filters apply temporarily and preserve your saved preferences.</p>
                   <div class="shared-filter-buttons">
                     <button class="toolbar-action" id="use-saved-catalog-filters" type="button" aria-controls="catalog-list">Use Saved Filters</button>
                     <button class="toolbar-action save-shared-filters" id="save-catalog-filters" type="button" disabled>Save These Filters</button>

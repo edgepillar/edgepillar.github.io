@@ -29,6 +29,8 @@ const filterSections = {
     key: "momentum-falls.activity-filters",
     controls: { search, category: categorySelect, type: typeSelect },
     sharedActions: byId("activity-shared-filter-actions"),
+    helpButton: byId("activity-shared-filters-trigger"),
+    helpText: byId("activity-shared-filters-help"),
     saveButton: byId("save-activity-filters"),
     saveStatus: byId("activity-filter-save-status"),
   },
@@ -36,6 +38,8 @@ const filterSections = {
     key: "momentum-falls.catalog-filters",
     controls: { search: catalogSearch, category: catalogCategory, sort: catalogSort },
     sharedActions: byId("catalog-shared-filter-actions"),
+    helpButton: byId("catalog-shared-filters-trigger"),
+    helpText: byId("catalog-shared-filters-help"),
     saveButton: byId("save-catalog-filters"),
     saveStatus: byId("catalog-filter-save-status"),
   },
@@ -158,9 +162,44 @@ function syncSaveFilterButton(section) {
 function syncSharedFilterActions() {
   for (const [section, { sharedActions, saveStatus }] of Object.entries(filterSections)) {
     sharedActions.hidden = !sharedFilterSections.has(section);
+    setSharedFiltersHelp(section, "closed");
     syncSaveFilterButton(section);
     saveStatus.textContent = "";
   }
+}
+
+function setSharedFiltersHelp(section, mode) {
+  const { helpButton, helpText } = filterSections[section];
+  const open = mode !== "closed";
+  helpButton.setAttribute("aria-expanded", String(open));
+  helpButton.toggleAttribute("data-help-pinned", mode === "pinned");
+  helpText.hidden = !open;
+}
+
+function enableSharedFiltersHelp(section) {
+  const { sharedActions, helpButton, helpText } = filterSections[section];
+  const isPinned = () => helpButton.hasAttribute("data-help-pinned");
+  helpButton.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse" && helpText.hidden) setSharedFiltersHelp(section, "preview");
+  });
+  sharedActions.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse" && !isPinned() && !helpButton.matches(":focus-visible")) {
+      setSharedFiltersHelp(section, "closed");
+    }
+  });
+  helpButton.addEventListener("focus", () => {
+    if (helpButton.matches(":focus-visible") && helpText.hidden) setSharedFiltersHelp(section, "preview");
+  });
+  helpButton.addEventListener("blur", () => setSharedFiltersHelp(section, "closed"));
+  helpButton.addEventListener("click", () => {
+    setSharedFiltersHelp(section, isPinned() ? "closed" : "pinned");
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!helpButton.contains(event.target) && !helpText.contains(event.target)) setSharedFiltersHelp(section, "closed");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") setSharedFiltersHelp(section, "closed");
+  });
 }
 
 function restorePageFilters(link, initial = false) {
@@ -691,6 +730,7 @@ if (initialFilterLink.section) showSection(initialFilterLink.section);
 enableCopyLink(copyActivityLink);
 enableCopyLink(copyCatalogLink);
 for (const section of Object.keys(filterSections)) {
+  enableSharedFiltersHelp(section);
   byId("use-saved-" + section + "-filters").addEventListener("click", () => useSavedFilters(section));
   enableSaveSharedFilters(section);
 }
