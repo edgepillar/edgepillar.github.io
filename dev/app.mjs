@@ -11,7 +11,6 @@ const categorySelect = byId("activity-category");
 const typeSelect = byId("activity-type");
 const clearActivityFilters = byId("clear-activity-filters");
 const copyActivityLink = byId("copy-activity-link");
-const useSavedActivityFilters = byId("use-saved-activity-filters");
 const more = byId("more");
 const refresh = byId("refresh");
 const newEvents = byId("new-events");
@@ -22,13 +21,22 @@ const catalogCategory = byId("catalog-category");
 const catalogSort = byId("catalog-sort");
 const clearCatalogFilters = byId("clear-catalog-filters");
 const copyCatalogLink = byId("copy-catalog-link");
-const useSavedCatalogFilters = byId("use-saved-catalog-filters");
 const catalogStatus = byId("catalog-status");
 const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
 const filterSections = {
-  activity: { key: "momentum-falls.activity-filters", controls: { search, category: categorySelect, type: typeSelect } },
-  catalog: { key: "momentum-falls.catalog-filters", controls: { search: catalogSearch, category: catalogCategory, sort: catalogSort } },
+  activity: {
+    key: "momentum-falls.activity-filters",
+    controls: { search, category: categorySelect, type: typeSelect },
+    sharedActions: byId("activity-shared-filter-actions"),
+    saveStatus: byId("activity-filter-save-status"),
+  },
+  catalog: {
+    key: "momentum-falls.catalog-filters",
+    controls: { search: catalogSearch, category: catalogCategory, sort: catalogSort },
+    sharedActions: byId("catalog-shared-filter-actions"),
+    saveStatus: byId("catalog-filter-save-status"),
+  },
 };
 const sectionLinks = [...document.querySelectorAll('a[href^="#"]')].map((link) => ({ link, section: link.hash.slice(1) }));
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
@@ -90,9 +98,9 @@ function setFilterValues(controls, values) {
   return changed;
 }
 
-function saveFilterControls(section, isDefault) {
-  if (sharedFilterSections.has(section)) return;
+function persistFilterControls(section, isDefault = false) {
   const { key, controls } = filterSections[section];
+  let saved = false;
   try {
     if (isDefault) {
       localStorage.removeItem(key);
@@ -100,10 +108,12 @@ function saveFilterControls(section, isDefault) {
       const values = Object.fromEntries(Object.entries(controls).map(([field, control]) => [field, control.value]));
       localStorage.setItem(key, JSON.stringify(values));
     }
+    saved = true;
     sessionStorage.removeItem(key);
   } catch {
     // Filtering remains available when browser storage is blocked.
   }
+  return saved;
 }
 
 function readFilterLink() {
@@ -124,9 +134,11 @@ function restoreLinkedFilters(section, controls, params) {
   return setFilterValues(controls, values);
 }
 
-function syncSavedFilterButtons() {
-  useSavedActivityFilters.hidden = !sharedFilterSections.has("activity");
-  useSavedCatalogFilters.hidden = !sharedFilterSections.has("catalog");
+function syncSharedFilterActions() {
+  for (const [section, { sharedActions, saveStatus }] of Object.entries(filterSections)) {
+    sharedActions.hidden = !sharedFilterSections.has(section);
+    saveStatus.textContent = "";
+  }
 }
 
 function restorePageFilters(link, initial = false) {
@@ -148,12 +160,12 @@ function restorePageFilters(link, initial = false) {
       if (restoreFilterControls(key, controls)) changedSections.add(section);
     }
   }
-  syncSavedFilterButtons();
+  syncSharedFilterActions();
   return changedSections;
 }
 
 function useSavedFilters(section) {
-  if (!sharedFilterSections.delete(section)) return;
+  if (!sharedFilterSections.has(section)) return;
   const { key, controls } = filterSections[section];
   restoreFilterControls(key, controls);
   if (section === "activity") {
@@ -162,9 +174,30 @@ function useSavedFilters(section) {
   } else {
     renderCatalog();
   }
-  syncSavedFilterButtons();
+  leaveSharedFilterView(section);
+}
+
+function leaveSharedFilterView(section) {
+  sharedFilterSections.delete(section);
+  syncSharedFilterActions();
   updateFilterLinks(section);
-  controls.search.focus({ preventScroll: true });
+  filterSections[section].controls.search.focus({ preventScroll: true });
+}
+
+function enableSaveSharedFilters(section) {
+  const { saveStatus } = filterSections[section];
+  let feedbackTimer;
+  byId("save-" + section + "-filters").addEventListener("click", () => {
+    if (!sharedFilterSections.has(section)) return;
+    window.clearTimeout(feedbackTimer);
+    if (!persistFilterControls(section)) {
+      saveStatus.textContent = "Could not save filters.";
+      return;
+    }
+    leaveSharedFilterView(section);
+    saveStatus.textContent = "Filters saved.";
+    feedbackTimer = window.setTimeout(() => { saveStatus.textContent = ""; }, 2500);
+  });
 }
 
 function filterLinkSuffix(scope) {
@@ -362,7 +395,7 @@ function renderEvents() {
 function applyActivityFilters() {
   const scrolledPastHeading = activitySection.getBoundingClientRect().top < 0;
   renderEvents();
-  saveFilterControls("activity", clearActivityFilters.disabled);
+  if (!sharedFilterSections.has("activity")) persistFilterControls("activity", clearActivityFilters.disabled);
   updateFilterLinks("activity");
   if (scrolledPastHeading) activitySection.scrollIntoView({ block: "start" });
 }
@@ -444,7 +477,7 @@ function renderCatalog() {
 function applyCatalogFilters() {
   const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
   renderCatalog();
-  saveFilterControls("catalog", clearCatalogFilters.disabled);
+  if (!sharedFilterSections.has("catalog")) persistFilterControls("catalog", clearCatalogFilters.disabled);
   updateFilterLinks("catalog");
   if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
 }
@@ -632,8 +665,10 @@ updateFilterLinks(initialFilterLink.section, Boolean(initialFilterLink.scope));
 if (initialFilterLink.section) showSection(initialFilterLink.section);
 enableCopyLink(copyActivityLink);
 enableCopyLink(copyCatalogLink);
-useSavedActivityFilters.addEventListener("click", () => useSavedFilters("activity"));
-useSavedCatalogFilters.addEventListener("click", () => useSavedFilters("catalog"));
+for (const section of Object.keys(filterSections)) {
+  byId("use-saved-" + section + "-filters").addEventListener("click", () => useSavedFilters(section));
+  enableSaveSharedFilters(section);
+}
 window.addEventListener("hashchange", followFilterLink);
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });

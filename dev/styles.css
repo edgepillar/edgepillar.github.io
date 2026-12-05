@@ -115,7 +115,11 @@ h1 { margin: 0; font: 700 clamp(2.45rem, 5vw, 3.65rem)/1.05 var(--sans); letter-
 .toolbar-action:hover { border-color: var(--muted); }
 .toolbar-action:disabled { border-color: var(--border); cursor: default; }
 .copy-link { min-width: 5.6rem; justify-content: center; }
-.use-saved-filters { color: var(--green); }
+.shared-filter-actions:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: inherit; }
+.shared-filter-actions .toolbar-action { color: var(--green); }
+.save-shared-filters { border-color: #4a6447; background: #253525; }
+.filter-save-status { align-self: center; color: var(--muted); font-size: .86rem; }
+.filter-save-status:empty { position: absolute; }
 .search :is(input, select) { width: 100%; min-height: 44px; min-width: 0; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--bg); color: var(--text); }
 .search select { cursor: pointer; }
 .search input::placeholder { color: var(--muted); }
@@ -187,6 +191,9 @@ figcaption { font-weight: 650; }
 .catalog-list .repo-card { background: var(--raised); }
 .catalog-context { display: block; margin-top: .45rem; color: var(--muted); font: .7rem/1.45 var(--mono); }
 .footer { display: flex; justify-content: space-between; gap: .75rem; padding: 1.1rem 0 2rem; border-top: 1px solid var(--border); font: .8rem var(--mono); }
+@media (max-width: 960px) {
+  .shared-filter-actions .toolbar-action { padding-inline: .25rem; font-size: .8rem; }
+}
 @media (max-width: 760px) {
   .shell { width: calc(100% - 2rem); }
   .activity-grid { grid-template-columns: minmax(0, 1fr); }
