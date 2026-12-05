@@ -1,12 +1,14 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
-  COMMIT_HASH, MAX_EVENTS, MAX_REPOSITORIES, REPOSITORY_NAME, WINDOW_DAYS, parseFeed, safeHeadline,
+  COMMIT_HASH, L2_PROJECT_ACCOUNTS, MAX_EVENTS, MAX_REPOSITORIES, REPOSITORY_NAME, WINDOW_DAYS,
+  parseFeed, parseRepositoryRelease, safeHeadline,
 } from "../dev/feed-model.mjs";
 
 const API = "https://api.github.com";
 const LIVE_FEED = "https://edgepillar.com/dev/feed.json";
-const ECOSYSTEM_ACCOUNTS = ["zenon-network", "sol-znn", "ZenonOrg", "zenonhub-io", "hypercore-one", "zenon-tools", "Cano-Wallet"];
+const ECOSYSTEM_ACCOUNTS = [...L2_PROJECT_ACCOUNTS, "zenon-network", "sol-znn", "ZenonOrg", "zenonhub-io", "hypercore-one", "zenon-tools", "Cano-Wallet"];
+const L2_PROJECT_OWNERS = new Set(L2_PROJECT_ACCOUNTS.map((login) => login.toLowerCase()));
 const COMMUNITY_ACCOUNTS = ["edgepillar", "0x3639", "TminusZ", "digitalSloth"];
 const COMMUNITY_PROJECTS = new Set([
   "zats", "metronom", "nomcast", "nomctl", "nom-webwallet", "bitcoin-payments-zenon",
@@ -103,16 +105,22 @@ async function discover() {
   }
 
   for (const login of [...ECOSYSTEM_ACCOUNTS, ...COMMUNITY_ACCOUNTS]) {
+    const priority = L2_PROJECT_OWNERS.has(login.toLowerCase());
+    const endpoint = priority ? "/orgs/" + login + "/repos?type=public" : "/users/" + login + "/repos?type=owner";
+    const maxPages = priority ? 10 : 2;
     try {
-      for (let page = 1; page <= 2; page += 1) {
-        const { data, next } = await github("/users/" + login + "/repos?type=owner&sort=pushed&per_page=100&page=" + page);
+      for (let page = 1; page <= maxPages; page += 1) {
+        const { data, next } = await github(endpoint + "&sort=pushed&per_page=100&page=" + page);
         if (!Array.isArray(data)) throw new Error("Invalid GitHub repository list.");
         data.forEach((item) => add(item, ECOSYSTEM_ACCOUNTS.includes(login), COMMUNITY_ACCOUNTS.includes(login)));
         if (!next) break;
-        if (page === 2) limitedSources += 1;
+        if (page === maxPages) {
+          if (priority) throw new Error("The L2 organization listing did not finish.");
+          limitedSources += 1;
+        }
       }
     } catch (error) {
-      if (error.rateLimited) throw error;
+      if (priority || error.rateLimited) throw error;
       limitedSources += 1;
       console.warn("An ecosystem account could not be fully scanned.");
     }
@@ -145,12 +153,16 @@ async function discover() {
       name: item.full_name,
       id: item.id,
       activeAt: Math.max(Date.parse(item.pushed_at) || 0, Date.parse(item.updated_at) || 0),
+      priority: L2_PROJECT_OWNERS.has(item.full_name.split("/")[0].toLowerCase()),
       source: ecosystem ? "ecosystem" : metadata ? "metadata" : "search",
       fork: item.fork === true,
       archived: item.archived === true,
+      description: item.description,
+      language: item.language,
+      stars: item.stargazers_count,
     });
   }
-  repositories.sort((a, b) => b.activeAt - a.activeAt || a.name.localeCompare(b.name, "en"));
+  repositories.sort((a, b) => Number(b.priority) - Number(a.priority) || b.activeAt - a.activeAt || a.name.localeCompare(b.name, "en"));
   if (repositories.length < 20) throw new Error("Too few public repositories were discovered.");
   if (repositories.length > MAX_REPOSITORIES) limitedSources += 1;
   return { repositories: repositories.slice(0, MAX_REPOSITORIES), limitedSources };
@@ -273,6 +285,43 @@ async function enrichHeadlines(events, saved) {
   });
 }
 
+async function loadLatestReleases(events) {
+  const repositories = [...new Set(events.map((event) => event.repo))];
+  const releases = new Map();
+  const batchSize = 24;
+  const deadline = Date.now() + 45000;
+  for (let start = 0; start < repositories.length && Date.now() < deadline && !rateLimited; start += batchSize) {
+    const batch = repositories.slice(start, start + batchSize);
+    const fields = batch.map((repo, index) => {
+      const [owner, name] = repo.split("/").map((part) => JSON.stringify(part));
+      return "r" + index + ":repository(owner:" + owner + ",name:" + name + "){nameWithOwner visibility "
+        + "releases(first:8,orderBy:{field:CREATED_AT,direction:DESC}){nodes{tagName isDraft isPrerelease publishedAt}}}";
+    });
+    try {
+      const { data } = await github("/graphql", "query{" + fields.join(" ") + "}");
+      if (!data?.data) break;
+      for (const [index, repo] of batch.entries()) {
+        const result = data.data["r" + index];
+        if (result?.visibility !== "PUBLIC" || result.nameWithOwner?.toLowerCase() !== repo.toLowerCase()
+          || !Array.isArray(result.releases?.nodes)) continue;
+        const latest = result.releases.nodes
+          .filter((entry) => entry?.isDraft === false && Number.isFinite(Date.parse(entry.publishedAt)))
+          .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))[0];
+        if (!latest) continue;
+        const safe = parseRepositoryRelease({
+          tag: latest.tagName,
+          prerelease: latest.isPrerelease,
+          publishedAt: new Date(latest.publishedAt).toISOString(),
+        });
+        if (safe) releases.set(repo, safe);
+      }
+    } catch {
+      break;
+    }
+  }
+  return releases;
+}
+
 async function collect(saved) {
   const { repositories, limitedSources } = await discover();
   const pending = repositories.slice(0, SCAN_LIMIT);
@@ -301,11 +350,14 @@ async function collect(saved) {
   if (rateLimited || scanned < pending.length * 0.8) throw new Error("GitHub activity scan was interrupted.");
   const recent = [...events.values()]
     .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)).slice(0, MAX_EVENTS);
+  const releases = await loadLatestReleases(recent);
   return parseFeed({
     version: 1,
     scannedAt: new Date(checkedAt).toISOString(),
     coverage: { attempted: pending.length, scanned, limitedSources, sampledRepositories },
-    repositories: repositories.map(({ name, source, fork, archived }) => ({ name, source, fork, archived }))
+    repositories: repositories.map(({ name, source, fork, archived, description, language, stars }) => ({
+      name, source, fork, archived, description, language, stars, release: releases.get(name),
+    }))
       .sort((a, b) => a.name.localeCompare(b.name, "en")),
     events: await enrichHeadlines(recent, saved),
   });
@@ -340,13 +392,14 @@ async function main() {
   try {
     feed = await collect([staged, previous]);
   } catch (error) {
-    if (process.env.GITHUB_ACTIONS !== "true" || !previous) throw error;
-    feed = previous;
-    console.warn("::warning::GitHub scan could not finish. Keeping the latest published snapshot.");
+    if (process.env.GITHUB_ACTIONS !== "true" || !(previous || staged)) throw error;
+    feed = previous && (!staged || previous.scannedAt >= staged.scannedAt) ? previous : staged;
+    console.warn("::warning::GitHub scan could not finish. Keeping the latest available snapshot.");
   }
   await save(feed);
   console.log("Scanned " + feed.coverage.scanned + " of " + feed.repositories.length + " public repositories. Snapshot contains " + feed.events.length + " events.");
   console.log("Available public headlines: " + feed.events.filter((event) => event.headline).length + ".");
+  console.log("Available release tags for active repositories: " + feed.repositories.filter((repo) => repo.release).length + ".");
 }
 
 main().catch((error) => {

@@ -15,6 +15,25 @@ export const REPOSITORY_CATEGORIES = Object.freeze({
   research: "L2 & BTC R&D",
   ecosystem: "Ecosystem",
 });
+export const L2_PROJECT_ACCOUNTS = Object.freeze(["Zeno-L2", "Zenoglyphs-VM"]);
+const L2_PROJECT_OWNERS = new Set(L2_PROJECT_ACCOUNTS.map((name) => name.toLowerCase()));
+const PROJECT_DESCRIPTIONS = new Map([
+  ["argon2_ffi", "Argon2 password hashing bindings used by Syrius."],
+  ["bridge.mainnet.zenon.community", "Web interface for the Zenon mainnet bridge."],
+  ["go-zenon", "Go implementation of the Zenon Network of Momentum node."],
+  ["go-zenon-v1", "Experimental Go implementation of the Zenon node."],
+  ["nomctl", "Command-line tools for deploying and operating a Zenon node."],
+  ["orchestrator", "Orchestration software for the Zenon bridge."],
+  ["ptlc-console", "Web console for the Zenon PTLC lab."],
+  ["syrius", "Desktop wallet for the Zenon Network of Momentum."],
+  ["syrius-extension", "Browser wallet extension for the Zenon Network."],
+  ["zenon-developer-commons", "Community research and technical documentation for Zenon."],
+  ["zenon-post-quantum", "Research on post-quantum design for Zenon."],
+  ["zenon-rs", "Experimental Rust implementation of the Zenon node."],
+  ["zenon-spv", "Research on resource-bounded verification for Zenon."],
+  ["zenon.network", "Source for the Zenon Network website."],
+  ["znn-pow-links-cpp", "C++ library for Zenon proof-of-work links."],
+]);
 
 const CATEGORY_BY_REPOSITORY = new Map([
   ["cano-wallet/app", "core"],
@@ -48,7 +67,7 @@ export function repositoryCategory(fullName) {
   if (override) return override;
   const [owner, name] = slug.split("/");
   const project = name.replace(/[_.]+/g, "-");
-  if (owner === "zeno-l2") return "research";
+  if (L2_PROJECT_OWNERS.has(owner)) return "research";
   for (const [category, patterns] of Object.entries(PROJECT_GROUPS)) {
     if (patterns.some((pattern) => pattern.test(project))) return category;
   }
@@ -77,6 +96,14 @@ function isCount(value) {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
+export function parseRepositoryRelease(value) {
+  if (typeof value?.tag !== "string" || !/^[a-z\d][a-z\d._+/\-]{0,79}$/i.test(value.tag)
+    || value.tag.split("/").some((part) => !part || part === "." || part === "..")
+    || safeHeadline(value.tag) !== value.tag || !isDate(value.publishedAt)
+    || typeof value.prerelease !== "boolean") return;
+  return { tag: value.tag, publishedAt: value.publishedAt, prerelease: value.prerelease };
+}
+
 export function parseFeed(feed) {
   if (feed?.version !== 1 || !isDate(feed.scannedAt)
     || !Array.isArray(feed.repositories) || feed.repositories.length > MAX_REPOSITORIES
@@ -94,7 +121,16 @@ export function parseFeed(feed) {
       throw new Error("Invalid repository in snapshot.");
     }
     names.add(repo.name.toLowerCase());
-    return { name: repo.name, source: repo.source, fork: repo.fork, archived: repo.archived };
+    const clean = { name: repo.name, source: repo.source, fork: repo.fork, archived: repo.archived };
+    const description = safeHeadline(repo.description) || PROJECT_DESCRIPTIONS.get(repo.name.split("/")[1].toLowerCase());
+    if (description) clean.description = description;
+    if (typeof repo.language === "string" && /^[a-z\d][a-z\d .+#_\-]{0,39}$/i.test(repo.language)) {
+      clean.language = repo.language;
+    }
+    if (isCount(repo.stars)) clean.stars = repo.stars;
+    const release = parseRepositoryRelease(repo.release);
+    if (release) clean.release = release;
+    return clean;
   });
 
   const ids = new Set();

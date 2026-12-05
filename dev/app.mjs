@@ -1,6 +1,6 @@
 import {
   EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, eventUrl, parseFeed, repositoryCategory,
-} from "./feed-model.mjs?v=f5f4c038ad75";
+} from "./feed-model.mjs?v=29fd916c325e";
 
 const byId = (id) => document.getElementById(id);
 const events = byId("events");
@@ -92,9 +92,34 @@ function renderActiveRepos(matches) {
   byId("active-status").textContent = latest.length + " of " + count.format(activity.size);
   byId("active-repos").replaceChildren(...latest.map(({ repo, at, total }) => {
     const item = node("li");
-    const metadata = node("div", undefined, "active-meta");
-    metadata.append(node("span", count.format(total) + (total === 1 ? " event" : " events")), time(at));
-    item.append(link(repo, "https://github.com/" + repo, "repo-link"), metadata);
+    const info = repositories.get(repo.toLowerCase());
+    const url = "https://github.com/" + repo;
+    const heading = node("div", undefined, "active-card-heading");
+    heading.append(link(repo, url, "repo-link"));
+    if (info?.release) {
+      const { tag, prerelease } = info.release;
+      const tagPath = tag.split("/").map(encodeURIComponent).join("/");
+      const release = link((prerelease ? "Pre · " : "") + tag, url + "/releases/tag/" + tagPath, "release-tag");
+      release.dataset.prerelease = String(prerelease);
+      release.title = prerelease ? "GitHub pre-release" : "GitHub release";
+      heading.append(release);
+    }
+    item.append(heading);
+    if (info?.description) item.append(node("p", info.description, "active-description"));
+
+    const facts = node("div", undefined, "active-meta");
+    if (info?.language) facts.append(node("span", info.language, "repo-language"));
+    if (info?.stars !== undefined) {
+      const stars = node("span", undefined, "repo-stars");
+      const icon = node("span", "★ ");
+      icon.setAttribute("aria-hidden", "true");
+      stars.append(icon, node("span", count.format(info.stars)), node("span", " GitHub stars", "sr-only"));
+      facts.append(stars);
+    }
+    const recentActivity = node("span", undefined, "active-recency");
+    recentActivity.append(node("span", count.format(total) + (total === 1 ? " event" : " events") + " · "), time(at));
+    facts.append(recentActivity);
+    item.append(facts);
     return item;
   }));
 }
