@@ -221,7 +221,8 @@ figcaption { font-weight: 650; }
   .toolbar-actions { gap: .35rem; }
   .toolbar-action { padding-inline: .45rem; }
   .copy-link { min-width: 5rem; }
-  .activity-grid :is(a, button) { scroll-margin-top: 13rem; }
-  #catalog :is(.repo-link, .release-tag, .more) { scroll-margin-top: 14rem; }
+  .activity-filters .activity-select, .catalog-controls > .search { grid-column: 1 / -1; }
+  .activity-grid :is(a, button) { scroll-margin-top: 17rem; }
+  #catalog :is(.repo-link, .release-tag, .more) { scroll-margin-top: 18rem; }
   .catalog-list { grid-template-columns: 1fr; }
 }
