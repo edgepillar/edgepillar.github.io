@@ -110,11 +110,12 @@ h1 { margin: 0; font: 700 clamp(2.45rem, 5vw, 3.65rem)/1.05 var(--sans); letter-
 .activity-filters .search { min-width: 0; }
 .toolbar-search { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem .5rem; }
 .toolbar-search .search { flex: 1 1 9rem; min-width: 0; }
-.toolbar-actions { display: flex; flex: none; gap: .5rem; margin-inline-start: auto; }
+.toolbar-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; gap: .5rem; margin-inline-start: auto; }
 .toolbar-action { display: inline-flex; align-items: center; min-height: 44px; padding: .45rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--raised); font-size: .86rem; text-decoration: none; white-space: nowrap; }
 .toolbar-action:hover { border-color: var(--muted); }
 .toolbar-action:disabled { border-color: var(--border); cursor: default; }
 .copy-link { min-width: 5.6rem; justify-content: center; }
+.use-saved-filters { color: var(--green); }
 .search :is(input, select) { width: 100%; min-height: 44px; min-width: 0; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--bg); color: var(--text); }
 .search select { cursor: pointer; }
 .search input::placeholder { color: var(--muted); }

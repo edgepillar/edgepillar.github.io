@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=86613fdb7691">
-    <script src="./app.mjs?v=2f00c6421984" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=ddc832c23026">
+    <script src="./app.mjs?v=4a6ee9b6bf5c" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -51,6 +51,7 @@
               <button class="toolbar-action" id="clear-activity-filters" type="button" aria-controls="events active-repos" disabled>Clear Filters</button>
               <button class="toolbar-action copy-link" id="copy-activity-link" type="button" data-copy-section="activity" disabled>Copy Link</button>
               <a class="toolbar-action" href="#catalog">Repo Index</a>
+              <button class="toolbar-action use-saved-filters" id="use-saved-activity-filters" type="button" aria-controls="events active-repos" hidden>Use Saved Filters</button>
             </div>
           </div>
           <label class="search activity-select">Category <select id="activity-category" aria-controls="events active-repos"></select></label>
@@ -108,6 +109,7 @@
                 <button class="toolbar-action" id="clear-catalog-filters" type="button" aria-controls="catalog-list" disabled>Clear Filters</button>
                 <button class="toolbar-action copy-link" id="copy-catalog-link" type="button" data-copy-section="catalog" disabled>Copy Link</button>
                 <a class="toolbar-action" href="#activity">Activity</a>
+                <button class="toolbar-action use-saved-filters" id="use-saved-catalog-filters" type="button" aria-controls="catalog-list" hidden>Use Saved Filters</button>
               </div>
             </div>
             <label class="search">Category

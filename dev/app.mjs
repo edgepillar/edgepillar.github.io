@@ -11,6 +11,7 @@ const categorySelect = byId("activity-category");
 const typeSelect = byId("activity-type");
 const clearActivityFilters = byId("clear-activity-filters");
 const copyActivityLink = byId("copy-activity-link");
+const useSavedActivityFilters = byId("use-saved-activity-filters");
 const more = byId("more");
 const refresh = byId("refresh");
 const newEvents = byId("new-events");
@@ -21,6 +22,7 @@ const catalogCategory = byId("catalog-category");
 const catalogSort = byId("catalog-sort");
 const clearCatalogFilters = byId("clear-catalog-filters");
 const copyCatalogLink = byId("copy-catalog-link");
+const useSavedCatalogFilters = byId("use-saved-catalog-filters");
 const catalogStatus = byId("catalog-status");
 const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
@@ -122,6 +124,11 @@ function restoreLinkedFilters(section, controls, params) {
   return setFilterValues(controls, values);
 }
 
+function syncSavedFilterButtons() {
+  useSavedActivityFilters.hidden = !sharedFilterSections.has("activity");
+  useSavedCatalogFilters.hidden = !sharedFilterSections.has("catalog");
+}
+
 function restorePageFilters(link, initial = false) {
   const entrySections = history.state?.sharedFilterSections;
   if (Array.isArray(entrySections)) {
@@ -141,7 +148,23 @@ function restorePageFilters(link, initial = false) {
       if (restoreFilterControls(key, controls)) changedSections.add(section);
     }
   }
+  syncSavedFilterButtons();
   return changedSections;
+}
+
+function useSavedFilters(section) {
+  if (!sharedFilterSections.delete(section)) return;
+  const { key, controls } = filterSections[section];
+  restoreFilterControls(key, controls);
+  if (section === "activity") {
+    syncActivityFilterButtons();
+    renderEvents();
+  } else {
+    renderCatalog();
+  }
+  syncSavedFilterButtons();
+  updateFilterLinks(section);
+  controls.search.focus({ preventScroll: true });
 }
 
 function filterLinkSuffix(scope) {
@@ -609,6 +632,8 @@ updateFilterLinks(initialFilterLink.section, Boolean(initialFilterLink.scope));
 if (initialFilterLink.section) showSection(initialFilterLink.section);
 enableCopyLink(copyActivityLink);
 enableCopyLink(copyCatalogLink);
+useSavedActivityFilters.addEventListener("click", () => useSavedFilters("activity"));
+useSavedCatalogFilters.addEventListener("click", () => useSavedFilters("catalog"));
 window.addEventListener("hashchange", followFilterLink);
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
