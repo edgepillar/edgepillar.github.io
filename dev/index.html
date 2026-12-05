@@ -9,7 +9,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=717ba96e8f3d">
+    <link rel="stylesheet" href="./styles.css?v=0d58f02a79dd">
     <script src="./app.mjs?v=83bcbf1e3296" type="module"></script>
   </head>
   <body>
@@ -34,7 +34,7 @@
         <div><dt>Events · 14 days</dt><dd id="event-count">—</dd></div>
         <div><dt>Last GitHub scan · UTC</dt><dd><time id="scan-time">—</time></dd></div>
       </dl>
-      <section id="activity" class="activity" aria-labelledby="activity-heading">
+      <section id="activity" class="activity" aria-labelledby="activity-heading" tabindex="-1">
         <p class="scan-state"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
         <div class="activity-filters sticky-controls" id="activity-filters">
           <div id="category-filters" class="types categories" role="group" aria-label="Repository category"></div>
@@ -45,9 +45,9 @@
             <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
             <button type="button" data-filter="release" aria-pressed="false">Releases</button>
           </div>
-          <div class="activity-search-tools">
+          <div class="toolbar-search">
             <label class="search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
-            <a class="activity-index-link" href="#catalog">Repo Index</a>
+            <a class="toolbar-link" href="#catalog">Repo Index</a>
           </div>
           <label class="search activity-select">Category <select id="activity-category" aria-controls="events active-repos"></select></label>
           <label class="search activity-select">Event type <select id="activity-type" aria-controls="events active-repos"></select></label>
@@ -98,7 +98,10 @@
         <details id="catalog" tabindex="-1">
           <summary>Browse the repository index</summary>
           <div class="catalog-controls sticky-controls" id="catalog-controls">
-            <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
+            <div class="toolbar-search">
+              <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
+              <a class="toolbar-link" href="#activity">Activity</a>
+            </div>
             <label class="search">Category
               <select id="catalog-category">
                 <option value="all">All categories</option>
