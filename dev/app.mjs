@@ -163,17 +163,13 @@ function applyActivityFilters() {
   if (scrolledPastHeading) activitySection.scrollIntoView({ block: "start" });
 }
 
-function selectActivityCategory(key) {
-  category = key;
-  categorySelect.value = key;
-  for (const [id, { button }] of categoryButtons) button.setAttribute("aria-pressed", String(id === key));
-  applyActivityFilters();
-}
-
-function selectActivityType(key) {
-  filter = key;
-  typeSelect.value = key;
-  for (const button of typeButtons) button.setAttribute("aria-pressed", String(button.dataset.filter === key));
+function selectActivityFilters(nextCategory, nextType) {
+  category = nextCategory;
+  filter = nextType;
+  categorySelect.value = category;
+  typeSelect.value = filter;
+  for (const [id, { button }] of categoryButtons) button.setAttribute("aria-pressed", String(id === category));
+  for (const button of typeButtons) button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
   applyActivityFilters();
 }
 
@@ -233,6 +229,12 @@ function renderCatalog() {
   catalogMatches = selectRepositories(found, catalogSort.value, found.length);
   catalogList.replaceChildren();
   appendCatalog();
+}
+
+function applyCatalogFilters() {
+  const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
+  renderCatalog();
+  if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
 }
 
 function appendCatalog(moveFocus = false) {
@@ -347,7 +349,7 @@ for (const [key, label] of Object.entries({ all: "All repos", ...REPOSITORY_CATE
   button.setAttribute("aria-pressed", String(key === category));
   button.setAttribute("aria-controls", "events active-repos");
   button.append(node("span", label), badge);
-  button.addEventListener("click", () => selectActivityCategory(key));
+  button.addEventListener("click", () => selectActivityFilters(key, filter));
   categoryButtons.set(key, { button, badge });
   byId("category-filters").append(button);
   categorySelect.append(new Option(label, key));
@@ -355,12 +357,16 @@ for (const [key, label] of Object.entries({ all: "All repos", ...REPOSITORY_CATE
 
 for (const button of typeButtons) {
   const key = button.dataset.filter;
-  button.addEventListener("click", () => selectActivityType(key));
+  button.addEventListener("click", () => selectActivityFilters(category, key));
   typeSelect.append(new Option(button.textContent, key));
 }
-categorySelect.addEventListener("change", () => selectActivityCategory(categorySelect.value));
-typeSelect.addEventListener("change", () => selectActivityType(typeSelect.value));
+categorySelect.addEventListener("change", () => selectActivityFilters(categorySelect.value, filter));
+typeSelect.addEventListener("change", () => selectActivityFilters(category, typeSelect.value));
 search.addEventListener("input", applyActivityFilters);
+byId("clear-activity-filters").addEventListener("click", () => {
+  search.value = "";
+  selectActivityFilters("all", "all");
+});
 more.addEventListener("click", () => appendEvents(true));
 newEvents.addEventListener("click", () => {
   if (queued) applySnapshot(queued);
@@ -377,10 +383,12 @@ catalog.addEventListener("toggle", () => {
 for (const [key, label] of Object.entries(REPOSITORY_CATEGORIES)) {
   catalogCategory.append(new Option(label, key));
 }
-byId("catalog-controls").addEventListener("input", () => {
-  const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
-  renderCatalog();
-  if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
+byId("catalog-controls").addEventListener("input", applyCatalogFilters);
+byId("clear-catalog-filters").addEventListener("click", () => {
+  catalogSearch.value = "";
+  catalogCategory.value = "all";
+  catalogSort.value = "recent";
+  applyCatalogFilters();
 });
 catalogMore.addEventListener("click", () => appendCatalog(true));
 for (const link of document.querySelectorAll('a[href="#catalog"]')) {
