@@ -218,8 +218,9 @@ h1 { margin: 0; font: 700 clamp(2.45rem, 5vw, 3.65rem)/1.05 var(--sans); letter-
 .activity-chart { margin: 0; padding: .75rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--panel); }
 figcaption, .chart-dates { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; }
 figcaption { font-weight: 650; }
-.chart-window, .chart-dates { color: var(--muted); font: .73rem var(--mono); }
-.chart:not([hidden]) { display: grid; grid-template-columns: repeat(28, minmax(0, 1fr)); gap: 2px; height: 5.25rem; margin-top: .85rem; padding-bottom: 3px; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to top, #8697892e 0 1px, transparent 1px 25%); }
+.chart-window select, .chart-dates { color: var(--muted); font: .73rem var(--mono); }
+.chart-window select { min-height: 2.25rem; }
+.chart:not([hidden]) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; height: 5.25rem; margin-top: .85rem; padding-bottom: 3px; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to top, #8697892e 0 1px, transparent 1px 25%); }
 .chart { touch-action: pan-y; user-select: none; }
 .bar { display: block; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .bar svg { display: block; width: 100%; height: 100%; }
