@@ -225,6 +225,7 @@ figcaption { font-weight: 650; }
 .bar { display: block; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .bar svg { display: block; width: 100%; height: 100%; }
 .bar rect { fill: var(--kind, var(--muted)); }
+.bar[data-coverage] { background-image: repeating-linear-gradient(135deg, #86978935 0 1px, transparent 1px 5px); }
 .bar:is(:hover, :focus-visible, [aria-pressed="true"]) { background: #333c35; outline-offset: -1px; }
 .chart-detail { min-height: 3.4em; margin: .55rem 0 0; color: var(--muted); font: .73rem/1.5 var(--mono); }
 .chart-dates { margin-top: .55rem; }

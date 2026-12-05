@@ -1,65 +1,70 @@
-import { REPOSITORY_NAME, repositoryFilter } from "./feed-model.mjs?v=62631ac6f0b7";
+import { EVENT_LABELS, MAX_REPOSITORIES, REPOSITORY_NAME, repositoryFilter } from "./feed-model.mjs?v=62631ac6f0b7";
 
 export const HISTORY_DAY_MS = 86400000;
 export const HISTORY_RANGES = Object.freeze({ 90: 3, 365: 14 });
 export const HISTORY_DAYS = 365;
-export const MAX_HISTORY_BYTES = 8 * 1024 * 1024;
-const KINDS = ["push", "pull", "issue", "release"];
-const MAX_HISTORY_ROWS = 180000;
+export const MAX_HISTORY_EVENTS = 150000;
+export const HISTORY_KINDS = Object.keys(EVENT_LABELS);
 
 export function parseHistoricalVolume(value) {
-  if (value?.version !== 1 || !Number.isSafeInteger(value.start) || !Number.isSafeInteger(value.end)
-    || value.start < 0 || value.end <= value.start || value.end - value.start > HISTORY_DAYS
-    || !Array.isArray(value.repositories) || value.repositories.length > 1000
+  if (value?.version !== 2 || !Number.isSafeInteger(value.through) || value.through < 0
+    || !Array.isArray(value.repositories) || value.repositories.length > MAX_REPOSITORIES
     || !value.repositories.every((name) => typeof name === "string" && REPOSITORY_NAME.test(name))
-    || !Array.isArray(value.rows) || value.rows.length > MAX_HISTORY_ROWS) {
-    throw new Error("Invalid Event Volume archive.");
+    || !Array.isArray(value.windows) || !Array.isArray(value.rows) || value.rows.length > MAX_HISTORY_EVENTS) {
+    throw new Error("Invalid GitHub activity history.");
   }
-  const names = value.repositories.map((name) => name.toLowerCase());
-  if (new Set(names).size !== names.length) throw new Error("Duplicate archive repository.");
-  const keys = new Set();
-  for (const row of value.rows) {
-    if (!Array.isArray(row) || row.length !== 6
-      || !row.every((count) => Number.isSafeInteger(count) && count >= 0)) {
-      throw new Error("Invalid archive event row.");
-    }
-    const [repo, day, ...counts] = row;
-    const key = repo * HISTORY_DAYS + day - value.start;
-    if (repo >= names.length || day < value.start || day >= value.end || keys.has(key) || !counts.some(Boolean)) {
-      throw new Error("Invalid archive event row.");
-    }
-    keys.add(key);
+  const { through, repositories, windows, rows } = value;
+  if (new Set(repositories.map((name) => name.toLowerCase())).size !== repositories.length) {
+    throw new Error("Duplicate history repository.");
   }
-  return { version: 1, start: value.start, end: value.end, repositories: value.repositories, rows: value.rows };
+  const earliest = through - HISTORY_DAYS * HISTORY_DAY_MS;
+  let previousEnd = earliest - 1;
+  for (const window of windows) {
+    if (!Array.isArray(window) || window.length !== 2 || !window.every(Number.isSafeInteger)
+      || window[0] <= previousEnd || window[1] < window[0] || window[1] > through) {
+      throw new Error("Invalid GitHub history window.");
+    }
+    previousEnd = window[1];
+  }
+  const ids = new Set();
+  let windowIndex = 0;
+  let previousAt = earliest;
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 4) throw new Error("Invalid GitHub history event.");
+    const [repo, id, at, kind] = row;
+    if (!Number.isSafeInteger(repo) || repo < 0 || repo >= repositories.length
+      || typeof id !== "string" || !/^\d{1,24}$/.test(id) || ids.has(id)
+      || !Number.isSafeInteger(at) || at < previousAt || !Number.isSafeInteger(kind) || kind < 0 || kind >= HISTORY_KINDS.length) {
+      throw new Error("Invalid GitHub history event.");
+    }
+    while (windowIndex < windows.length && windows[windowIndex][1] < at) windowIndex += 1;
+    if (!windows[windowIndex] || windows[windowIndex][0] > at) throw new Error("Event outside GitHub history coverage.");
+    ids.add(id);
+    previousAt = at;
+  }
+  return { version: 2, through, repositories, windows, rows };
 }
 
-export function historicalVolume(archive, repositories, filters, days) {
-  const bucketDays = HISTORY_RANGES[days];
-  const start = archive.end - days;
+export function historicalVolume(history, repositories, filters, days, end) {
+  const bucketMs = HISTORY_RANGES[days] * HISTORY_DAY_MS;
+  const start = end - days * HISTORY_DAY_MS;
   const matches = repositoryFilter(repositories, filters);
-  const included = archive.repositories.map((name) => {
+  const included = history.repositories.map((name) => {
     const key = name.toLowerCase();
     return repositories.has(key) && matches(key);
   });
-  const series = Array.from({ length: Math.ceil(days / bucketDays) }, (_, index) => {
-    const day = start + index * bucketDays;
-    const end = Math.min(day + bucketDays, archive.end);
-    return {
-      start: day * HISTORY_DAY_MS,
-      end: end * HISTORY_DAY_MS,
-      available: end > archive.start,
-      total: 0,
-      kinds: { push: 0, pull: 0, issue: 0, release: 0 },
-    };
+  const series = Array.from({ length: Math.ceil((end - start) / bucketMs) }, (_, index) => {
+    const from = start + index * bucketMs;
+    const to = Math.min(from + bucketMs, end);
+    const sampledMs = history.windows.reduce((sum, [since, until]) => sum + Math.max(0, Math.min(until, to) - Math.max(since, from)), 0);
+    return { start: from, end: to, sampledMs, total: 0, kinds: { push: 0, pull: 0, issue: 0, release: 0 } };
   });
-  for (const [repo, day, ...counts] of archive.rows) {
-    if (day < start || !included[repo]) continue;
-    const bucket = series[Math.floor((day - start) / bucketDays)];
-    for (const [index, kind] of KINDS.entries()) {
-      if (filters.type !== "all" && kind !== filters.type) continue;
-      bucket.kinds[kind] += counts[index];
-      bucket.total += counts[index];
-    }
+  for (const [repo, , at, kindIndex] of history.rows) {
+    const kind = HISTORY_KINDS[kindIndex];
+    if (at < start || at > end || !included[repo] || (filters.type !== "all" && filters.type !== kind)) continue;
+    const bucket = series[Math.min(series.length - 1, Math.floor((at - start) / bucketMs))];
+    bucket.kinds[kind] += 1;
+    bucket.total += 1;
   }
   return series;
 }
