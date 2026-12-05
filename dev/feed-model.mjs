@@ -194,7 +194,7 @@ export function parseFeed(feed) {
   return snapshot;
 }
 
-function repositoryFilter(repositories, { category, query }) {
+export function repositoryFilter(repositories, { category, query }) {
   const search = query.trim().toLowerCase();
   const exact = repositories.has(search);
   return (name) => (category === "all" || repositories.get(name)?.category === category)

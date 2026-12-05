@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { activityAutoLoadLimit, buildVolumeHistory, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline } from "../dev/feed-model.mjs";
+import { historicalVolume, parseHistoricalVolume } from "../dev/volume-history.mjs";
 
 const at = "2026-12-05T18:00:00.000Z";
 const scope = "owner/wallet";
@@ -117,6 +118,36 @@ test("volume buckets validate repository indexes, time slots, and sample counts"
   }
 });
 
+test("historical ranges use archived public records and preserve the activity filters", () => {
+  const history = parseHistoricalVolume({
+    version: 1,
+    start: 20200,
+    end: 20500,
+    repositories: [scope, "owner/node", "former/removed"],
+    rows: [[0, 20200, 0, 3, 0, 0], [0, 20480, 1, 0, 1, 0],
+      [1, 20480, 10, 0, 0, 0], [2, 20480, 100, 0, 0, 0]],
+  });
+  const repos = new Map([[scope, { category: "wallets" }], ["owner/node", { category: "core" }]]);
+  const filters = { query: "owner", category: "wallets", type: "all" };
+  const total = (buckets) => buckets.reduce((sum, { total }) => sum + total, 0);
+  assert.equal(total(historicalVolume(history, repos, filters, 90)), 2);
+  const long = historicalVolume(history, repos, filters, 365);
+  assert.equal(total(long), 5);
+  assert.equal(long[0].available, false);
+  assert.equal(long.at(-1).available, true);
+  assert.equal(total(historicalVolume(history, repos, { ...filters, category: "all", type: "push" }, 90)), 11);
+  assert.equal(total(historicalVolume(history, repos, { ...filters, query: "owner/node" }, 365)), 0);
+  assert.throws(() => parseHistoricalVolume({ ...history, rows: [...history.rows, history.rows[0]] }), /Invalid archive event row/);
+});
+
+test("the archive seed includes observed events more than 90 days old", () => {
+  const feed = parseFeed(JSON.parse(file("dev/feed.json")));
+  const archive = parseHistoricalVolume(JSON.parse(file("dev/volume-history.json")));
+  const indexed = new Set(feed.repositories.map(({ name }) => name.toLowerCase()));
+  assert.equal(archive.end - archive.start, 365);
+  assert.ok(archive.rows.some(([repo, day]) => day < archive.end - 90 && indexed.has(archive.repositories[repo].toLowerCase())));
+});
+
 test("automatic pagination is independent per list and resets only on changed filters", () => {
   const activity = createAutoPagination();
   const catalog = createAutoPagination();
@@ -154,6 +185,8 @@ test("Momentum Falls references the current asset contents", () => {
   for (const path of ["dev/app.mjs", "dev/styles.css"]) assert.ok(html.includes("./" + versioned(path).slice(4)));
   assert.ok(app.includes("./" + versioned("dev/feed-model.mjs").slice(4)));
   assert.ok(app.includes("./" + versioned("dev/view-helpers.mjs").slice(4)));
+  assert.ok(app.includes("./" + versioned("dev/volume-history.mjs").slice(4)));
+  assert.ok(file("dev/volume-history.mjs").toString().includes("./" + versioned("dev/feed-model.mjs").slice(4)));
   assert.ok(app.includes("../" + versioned("repository-order.mjs")));
   for (const [path, width, height] of [["assets/apple-touch-icon.png", 180, 180], ["assets/momentum-falls.png", 1200, 630]]) {
     const image = file(path);
