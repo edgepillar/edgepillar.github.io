@@ -9,6 +9,52 @@ export const EVENT_LABELS = Object.freeze({
   release: { published: "Release published" },
 });
 
+export const REPOSITORY_CATEGORIES = Object.freeze({
+  core: "Core & Wallets",
+  tools: "SDKs & Tools",
+  research: "L2 & BTC R&D",
+  ecosystem: "Ecosystem",
+});
+
+const CATEGORY_BY_REPOSITORY = new Map([
+  ["cano-wallet/app", "core"],
+  ["btc-moonshot/spec", "research"],
+]);
+const PROJECT_GROUPS = {
+  research: [
+    /^(?:zenon-btc|zenon-spv|zeno-l2|zeno-executor|zeno-docs)(?:-|$)/,
+    /^(?:bitcoin-payments-zenon|go-zenon-btc-bridge|ptlc-console|zenon-developer-commons)$/,
+  ],
+  core: [
+    /^go-zenon(?:-v\d+|-releases|-devnet|-governance|-sort-unwraps)?$/,
+    /^syrius(?:-|$)/,
+    /^(?:go-syrius|nom-webwallet|cano-wallet|cano-fork|wallet-connect-syrius-demo)$/,
+    /^zenon-(?:consensus-upgrade|rs|post-quantum|light-client)$/,
+  ],
+  tools: [
+    /^znn-(?:sdk|typescript-sdk|ts|js|cli|controller|ledger|walletapi|pow|php)(?:-|$)/,
+    /^znn-(?:node-parser|node-deployer|address-generator|vanity-address-generator)(?:-|$)/,
+    /^zenon-(?:sdk|typescript-sdk)(?:-|$)/,
+    /^go-zenon-(?:fuzz|ops|health-check|pillar-version|spec|version|speedtest|api-aws)(?:-|$)/,
+    /^nom-(?:ts-indexer|indexer|data-refiner|snapshot-utility)$/,
+    /^ledger-(?:ffi|app-zenon)(?:-|$)/,
+    /^(?:argon2-ffi|dockerized-testnet|go-dleq|go-zdk|hqz-node-parser|nomctl|pyznn|znnd-exporter)$/,
+  ],
+};
+
+export function repositoryCategory(fullName) {
+  const slug = fullName.toLowerCase();
+  const override = CATEGORY_BY_REPOSITORY.get(slug);
+  if (override) return override;
+  const [owner, name] = slug.split("/");
+  const project = name.replace(/[_.]+/g, "-");
+  if (owner === "zeno-l2") return "research";
+  for (const [category, patterns] of Object.entries(PROJECT_GROUPS)) {
+    if (patterns.some((pattern) => pattern.test(project))) return category;
+  }
+  return "ecosystem";
+}
+
 export const REPOSITORY_NAME = /^[a-z\d][a-z\d-]{0,38}\/(?!(?:\.|\.\.)$)[a-z\d_.-]{1,100}$/i;
 export const COMMIT_HASH = /^[a-f0-9]{40}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;

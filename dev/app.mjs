@@ -1,4 +1,6 @@
-import { EVENT_LABELS, MAX_EVENTS, parseFeed, eventUrl, SCAN_MINUTES } from "./feed-model.mjs?v=39fbffea9db0";
+import {
+  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, eventUrl, parseFeed, repositoryCategory,
+} from "./feed-model.mjs?v=f5f4c038ad75";
 
 const byId = (id) => document.getElementById(id);
 const events = byId("events");
@@ -10,6 +12,7 @@ const catalog = byId("catalog");
 const catalogSearch = byId("catalog-search");
 const status = byId("feed-status");
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
+const categoryButtons = new Map();
 const kinds = { push: "Push", pull: "Pull request", issue: "Issue", release: "Release" };
 const sources = { ecosystem: "Ecosystem account", metadata: "Repository metadata", search: "GitHub search match" };
 const utc = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
@@ -22,6 +25,7 @@ let current;
 let queued;
 let repositories = new Map();
 let filter = "all";
+let category = "all";
 let matches = [];
 let loading = false;
 let lastError = false;
@@ -98,8 +102,11 @@ function renderActiveRepos(matches) {
 function renderEvents() {
   if (!current) return;
   const query = search.value.trim().toLowerCase();
-  matches = current.events.filter((event) => (filter === "all" || event.kind === filter)
-    && event.repo.toLowerCase().includes(query));
+  matches = current.events.filter((event) => {
+    const repo = event.repo.toLowerCase();
+    return (category === "all" || repositories.get(repo)?.category === category)
+      && (filter === "all" || event.kind === filter) && repo.includes(query);
+  });
   events.replaceChildren(...matches.slice(0, pageSize).map(makeEvent));
   renderActiveRepos(matches);
   syncEventCount();
@@ -111,7 +118,7 @@ function syncEventCount() {
   moreObserver?.unobserve(more);
   if (!more.hidden) moreObserver?.observe(more);
   if (shown) status.textContent = "Showing " + count.format(shown) + " of " + count.format(matches.length) + " events · UTC";
-  else status.textContent = search.value.trim() || filter !== "all"
+  else status.textContent = search.value.trim() || filter !== "all" || category !== "all"
     ? "No events match these filters." : "No matching public events in this snapshot.";
 }
 
@@ -159,7 +166,8 @@ function renderCatalog() {
   byId("catalog-status").textContent = count.format(found.length) + " indexed repositories" + (query ? " match this filter." : ".");
   byId("catalog-list").replaceChildren(...found.map((repo) => {
     const item = node("li");
-    const details = [sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
+    const group = repositories.get(repo.name.toLowerCase())?.category;
+    const details = [REPOSITORY_CATEGORIES[group], sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
     item.append(link(repo.name, "https://github.com/" + repo.name), node("small", details.join(" · ")));
     return item;
   }));
@@ -178,9 +186,18 @@ function applySnapshot(feed) {
   current = feed;
   queued = undefined;
   newEvents.hidden = true;
-  repositories = new Map(feed.repositories.map((repo) => [repo.name.toLowerCase(), repo]));
+  repositories = new Map(feed.repositories.map((repo) => [
+    repo.name.toLowerCase(), { ...repo, category: repositoryCategory(repo.name) },
+  ]));
+  const activeRepos = new Set(feed.events.map((event) => event.repo.toLowerCase()));
+  const categoryCounts = { all: activeRepos.size };
+  for (const repo of activeRepos) {
+    const group = repositories.get(repo).category;
+    categoryCounts[group] = (categoryCounts[group] || 0) + 1;
+  }
+  for (const [key, { badge }] of categoryButtons) badge.textContent = count.format(categoryCounts[key] || 0);
   byId("repo-count").textContent = count.format(feed.repositories.length);
-  byId("active-count").textContent = count.format(new Set(feed.events.map((event) => event.repo.toLowerCase())).size);
+  byId("active-count").textContent = count.format(activeRepos.size);
   byId("event-count").textContent = count.format(feed.events.length);
   byId("scan-time").replaceWith(Object.assign(time(feed.scannedAt), { id: "scan-time" }));
   byId("coverage-status").textContent = [
@@ -234,6 +251,24 @@ async function loadFeed(manual = false) {
     refresh.disabled = false;
     loading = false;
   }
+}
+
+for (const [key, label] of Object.entries({ all: "All repos", ...REPOSITORY_CATEGORIES })) {
+  const button = node("button");
+  const badge = node("span", "—", "category-count");
+  badge.setAttribute("aria-hidden", "true");
+  badge.title = "Repositories with events in this snapshot";
+  button.type = "button";
+  button.setAttribute("aria-pressed", String(key === category));
+  button.setAttribute("aria-controls", "events active-repos");
+  button.append(node("span", label), badge);
+  button.addEventListener("click", () => {
+    category = key;
+    for (const [id, entry] of categoryButtons) entry.button.setAttribute("aria-pressed", String(id === key));
+    renderEvents();
+  });
+  categoryButtons.set(key, { button, badge });
+  byId("category-filters").append(button);
 }
 
 for (const button of typeButtons) {

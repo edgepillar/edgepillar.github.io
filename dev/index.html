@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=b9247b8a3d1c">
-    <script src="./app.mjs?v=3a48fbe66572" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=6f2d13e5c8d6">
+    <script src="./app.mjs?v=9abf1e5c71ff" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -36,14 +36,19 @@
       </dl>
       <section id="activity" class="activity" aria-labelledby="activity-heading">
         <div class="filters">
-          <div class="types" role="group" aria-label="Event type">
-            <button type="button" data-filter="all" aria-pressed="true">All</button>
-            <button type="button" data-filter="push" aria-pressed="false">Pushes</button>
-            <button type="button" data-filter="pull" aria-pressed="false">Pull requests</button>
-            <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
-            <button type="button" data-filter="release" aria-pressed="false">Releases</button>
+          <div class="filter-row">
+            <div id="category-filters" class="types categories" role="group" aria-label="Repository category"></div>
+            <p class="scan-state"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
           </div>
-          <p class="scan-state"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
+          <div class="filter-row">
+            <div class="types event-types" role="group" aria-label="Event type">
+              <button type="button" data-filter="all" aria-pressed="true">All events</button>
+              <button type="button" data-filter="push" aria-pressed="false">Pushes</button>
+              <button type="button" data-filter="pull" aria-pressed="false">Pull requests</button>
+              <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
+              <button type="button" data-filter="release" aria-pressed="false">Releases</button>
+            </div>
+          </div>
         </div>
         <div class="activity-grid">
           <div class="stream">
@@ -86,6 +91,7 @@
         <h2 id="coverage-heading">What this feed covers</h2>
         <p id="coverage-status">Repository coverage loads with the snapshot.</p>
         <p>Discovery combines public ecosystem accounts and GitHub searches for Zenon project names, topics, and descriptions. Repositories that are private, unindexed, or hard to identify may be absent.</p>
+        <p>Category counts show repositories with events in the current snapshot. Known projects and their repository families are grouped together. Other projects are listed under Ecosystem.</p>
         <p>GitHub scans are scheduled every 30 minutes. This page checks for newer snapshots every minute while visible. GitHub can delay public events, and busy repositories are sampled.</p>
         <details id="catalog">
           <summary>Browse the repository index</summary>
