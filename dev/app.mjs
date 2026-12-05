@@ -28,6 +28,7 @@ const activityFilterKey = "momentum-falls.activity-filters";
 const catalogFilterKey = "momentum-falls.catalog-filters";
 const activityFilterControls = { search, category: categorySelect, type: typeSelect };
 const catalogFilterControls = { search: catalogSearch, category: catalogCategory, sort: catalogSort };
+const sectionFilterControls = { activity: activityFilterControls, catalog: catalogFilterControls };
 const sectionLinks = [...document.querySelectorAll('a[href^="#"]')].map((link) => ({ link, section: link.hash.slice(1) }));
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
 const categoryButtons = new Map();
@@ -103,7 +104,15 @@ function saveFilterControls(key, controls, isDefault) {
 
 function readFilterLink() {
   const [section, query] = location.hash.slice(1).split("?", 2);
-  return { section, params: new URLSearchParams(query) };
+  const params = new URLSearchParams(query);
+  // Format 1 carries both sections. Format 2 carries the section named in the anchor.
+  const format = params.get("filters");
+  const scope = format === "2" && Object.hasOwn(sectionFilterControls, section) ? section : undefined;
+  return { section, params, scope, allSections: format === "1" };
+}
+
+function hasLinkedFilters(link, section) {
+  return link.allSections || link.scope === section;
 }
 
 function restoreLinkedFilters(section, controls, params) {
@@ -111,9 +120,10 @@ function restoreLinkedFilters(section, controls, params) {
   return setFilterValues(controls, values);
 }
 
-function filterLinkSuffix() {
-  const params = new URLSearchParams({ filters: "1" });
-  for (const [name, controls] of Object.entries({ activity: activityFilterControls, catalog: catalogFilterControls })) {
+function filterLinkSuffix(scope) {
+  const params = new URLSearchParams({ filters: scope ? "2" : "1" });
+  for (const [name, controls] of Object.entries(sectionFilterControls)) {
+    if (scope && name !== scope) continue;
     for (const [field, control] of Object.entries(controls)) {
       if (control.value !== defaultFilterValue(control)) params.set(name + "-" + field, control.value);
     }
@@ -121,10 +131,10 @@ function filterLinkSuffix() {
   return "?" + params.toString();
 }
 
-function updateFilterLinks(section) {
+function updateFilterLinks(section, scoped = false) {
   const suffix = filterLinkSuffix();
   for (const item of sectionLinks) item.link.hash = item.section + suffix;
-  const hash = "#" + section + suffix;
+  const hash = "#" + section + (scoped ? filterLinkSuffix(section) : suffix);
   if (location.hash !== hash) {
     try {
       history.replaceState(history.state, "", hash);
@@ -145,7 +155,8 @@ function enableCopyLink(button) {
     window.clearTimeout(feedbackTimer);
     copyStatus.textContent = "";
     const address = new URL(location.pathname, location.origin);
-    address.hash = button.dataset.copySection + filterLinkSuffix();
+    const section = button.dataset.copySection;
+    address.hash = section + filterLinkSuffix(section);
     try {
       await navigator.clipboard.writeText(address.href);
       button.textContent = "Copied";
@@ -168,16 +179,14 @@ function showSection(section) {
 }
 
 function followFilterLink() {
-  const { section, params } = readFilterLink();
-  if (params.get("filters") === "1") {
-    if (restoreLinkedFilters("activity", activityFilterControls, params)) {
-      syncActivityFilterButtons();
-      renderEvents();
-    }
-    if (restoreLinkedFilters("catalog", catalogFilterControls, params)) renderCatalog();
+  const link = readFilterLink();
+  if (hasLinkedFilters(link, "activity") && restoreLinkedFilters("activity", activityFilterControls, link.params)) {
+    syncActivityFilterButtons();
+    renderEvents();
   }
-  updateFilterLinks(section);
-  showSection(section);
+  if (hasLinkedFilters(link, "catalog") && restoreLinkedFilters("catalog", catalogFilterControls, link.params)) renderCatalog();
+  updateFilterLinks(link.section, Boolean(link.scope));
+  showSection(link.section);
 }
 
 function observeMore(button, append) {
@@ -551,17 +560,20 @@ for (const { link, section } of sectionLinks) {
   });
 }
 const initialFilterLink = readFilterLink();
-if (initialFilterLink.params.get("filters") === "1") {
+if (hasLinkedFilters(initialFilterLink, "activity")) {
   restoreLinkedFilters("activity", activityFilterControls, initialFilterLink.params);
-  restoreLinkedFilters("catalog", catalogFilterControls, initialFilterLink.params);
 } else {
   restoreFilterControls(activityFilterKey, activityFilterControls);
+}
+if (hasLinkedFilters(initialFilterLink, "catalog")) {
+  restoreLinkedFilters("catalog", catalogFilterControls, initialFilterLink.params);
+} else {
   restoreFilterControls(catalogFilterKey, catalogFilterControls);
 }
 syncActivityFilterButtons();
 renderEvents();
 renderCatalog();
-updateFilterLinks(initialFilterLink.section);
+updateFilterLinks(initialFilterLink.section, Boolean(initialFilterLink.scope));
 if (initialFilterLink.section) showSection(initialFilterLink.section);
 enableCopyLink(copyActivityLink);
 enableCopyLink(copyCatalogLink);
