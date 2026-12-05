@@ -14,6 +14,8 @@ const catalogList = byId("catalog-list");
 const catalogSearch = byId("catalog-search");
 const catalogCategory = byId("catalog-category");
 const catalogSort = byId("catalog-sort");
+const catalogStatus = byId("catalog-status");
+const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
 const categoryButtons = new Map();
@@ -23,6 +25,7 @@ const utc = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", h
 const calendar = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const count = new Intl.NumberFormat("en");
 const pageSize = 8;
+const catalogPageSize = 16;
 const poll = 60000;
 const bucket = 6 * 3600000;
 let current;
@@ -31,11 +34,18 @@ let repositories = new Map();
 let filter = "all";
 let category = "all";
 let matches = [];
+let catalogMatches = [];
 let loading = false;
 let lastError = false;
-const moreObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
-  if (!more.hidden && document.activeElement !== more && entries.some((entry) => entry.isIntersecting)) appendEvents();
-}, { rootMargin: "0px 0px 260px 0px" }) : null;
+const moreObserver = observeMore(more, appendEvents);
+const catalogMoreObserver = observeMore(catalogMore, appendCatalog);
+
+function observeMore(button, append) {
+  if (typeof IntersectionObserver !== "function") return;
+  return new IntersectionObserver((entries) => {
+    if (!button.hidden && document.activeElement !== button && entries.some((entry) => entry.isIntersecting)) append();
+  }, { rootMargin: "0px 0px 260px 0px" });
+}
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -197,16 +207,32 @@ function renderCatalog() {
   const group = catalogCategory.value;
   const found = [...repositories.values()].filter((repo) =>
     (group === "all" || repo.category === group) && repo.name.toLowerCase().includes(query));
-  const ordered = selectRepositories(found, catalogSort.value, found.length);
-  byId("catalog-status").textContent = found.length
-    ? count.format(found.length) + (found.length === 1 ? " indexed repository." : " indexed repositories.")
-    : "No repositories match these filters.";
-  catalogList.replaceChildren(...ordered.map((repo) => {
+  catalogMatches = selectRepositories(found, catalogSort.value, found.length);
+  catalogList.replaceChildren();
+  appendCatalog();
+}
+
+function appendCatalog(moveFocus = false) {
+  if (!catalog.open) return;
+  const offset = catalogList.childElementCount;
+  const next = catalogMatches.slice(offset, offset + catalogPageSize);
+  catalogList.append(...next.map((repo) => {
     const item = makeRepositoryCard(repo);
     const details = [REPOSITORY_CATEGORIES[repo.category], sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
     item.append(node("small", details.join(" · "), "catalog-context"));
     return item;
   }));
+
+  const shown = catalogList.childElementCount;
+  const total = catalogMatches.length;
+  catalogMore.hidden = shown >= total;
+  catalogMoreObserver?.unobserve(catalogMore);
+  catalogMoreObserver?.takeRecords();
+  if (!catalogMore.hidden) catalogMoreObserver?.observe(catalogMore);
+  if (!total) catalogStatus.textContent = "No repositories match these filters.";
+  else if (shown === total) catalogStatus.textContent = count.format(total) + (total === 1 ? " indexed repository." : " indexed repositories.");
+  else catalogStatus.textContent = "Showing " + count.format(shown) + " of " + count.format(total) + " repositories.";
+  if (moveFocus) catalogList.children[offset]?.querySelector(".repo-link")?.focus();
 }
 
 function renderFreshness() {
@@ -320,14 +346,15 @@ newEvents.addEventListener("click", () => {
   if (queued) applySnapshot(queued);
   refresh.focus();
 });
-catalog.addEventListener("toggle", renderCatalog);
+catalog.addEventListener("toggle", () => {
+  if (catalog.open) renderCatalog();
+  else catalogMoreObserver?.unobserve(catalogMore);
+});
 for (const [key, label] of Object.entries(REPOSITORY_CATEGORIES)) {
   catalogCategory.append(new Option(label, key));
 }
-byId("catalog-controls").addEventListener("input", () => {
-  renderCatalog();
-  catalogList.scrollTop = 0;
-});
+byId("catalog-controls").addEventListener("input", renderCatalog);
+catalogMore.addEventListener("click", () => appendCatalog(true));
 document.querySelector(".index-link").addEventListener("click", () => { catalog.open = true; });
 if (location.hash === "#catalog") catalog.open = true;
 refresh.addEventListener("click", () => loadFeed(true));

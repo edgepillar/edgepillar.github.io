@@ -40,7 +40,7 @@ GitHub Pages publishes updates to `main` through `.github/workflows/pages.yml`. 
 
 GitHub Actions scans on a 30-minute schedule using the workflow token. GitHub may deliver public events with a delay. Visitors fetch the same-origin snapshot every minute while the page is visible. Cards link to the public GitHub commit, PR, or issue and load in batches as visitors approach the end of the list.
 
-The repository index combines owner or repository search with the same four categories as the activity feed. It sorts by the last GitHub push by default and also offers sorting by total GitHub stars.
+The repository index combines owner or repository search with the same four categories as the activity feed. It sorts by the last GitHub push by default and also offers sorting by total GitHub stars. Matching repositories load in batches as visitors scroll through the index.
 
 The snapshot includes repository handles, timestamps, event types, public references, and short headlines when available. Push headlines describe the head commit. Active repository cards and the repository index use short public descriptions, primary languages, star counts, and the newest published release tags available in the scan, including labeled pre-releases. Release lookups cover the full index, including repositories with no recent events. A failed release lookup can reuse a tag from the last good snapshot. Known projects can use a short curated summary when GitHub has no suitable description. Headlines and descriptions are screened for private-looking details and rendered as plain text. If a headline cannot be used, its event still appears with an action label. Credentials, author profiles, message bodies, and raw event payloads stay out of the site.
 
