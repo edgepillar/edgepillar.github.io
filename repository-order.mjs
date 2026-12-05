@@ -16,8 +16,8 @@ export function describeRepository(repository) {
 
 export function selectRepositories(repositories, mode = "recent", limit = 3) {
   return [...repositories].sort((a, b) => {
-    const recent = Date.parse(b.pushedAt) - Date.parse(a.pushedAt);
-    const stars = b.stars - a.stars;
+    const recent = (Date.parse(b.pushedAt) || 0) - (Date.parse(a.pushedAt) || 0);
+    const stars = (b.stars ?? -1) - (a.stars ?? -1);
     return (mode === "popular" ? stars || recent : recent || stars)
       || a.name.localeCompare(b.name, "en");
   }).slice(0, limit);

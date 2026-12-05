@@ -1,6 +1,7 @@
 import {
   EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, eventUrl, parseFeed, repositoryCategory,
-} from "./feed-model.mjs?v=29fd916c325e";
+} from "./feed-model.mjs?v=1f3e363035dd";
+import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
 
 const byId = (id) => document.getElementById(id);
 const events = byId("events");
@@ -9,7 +10,10 @@ const more = byId("more");
 const refresh = byId("refresh");
 const newEvents = byId("new-events");
 const catalog = byId("catalog");
+const catalogList = byId("catalog-list");
 const catalogSearch = byId("catalog-search");
+const catalogCategory = byId("catalog-category");
+const catalogSort = byId("catalog-sort");
 const status = byId("feed-status");
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
 const categoryButtons = new Map();
@@ -190,12 +194,16 @@ function renderChart() {
 function renderCatalog() {
   if (!current || !catalog.open) return;
   const query = catalogSearch.value.trim().toLowerCase();
-  const found = current.repositories.filter((repo) => repo.name.toLowerCase().includes(query));
-  byId("catalog-status").textContent = count.format(found.length) + " indexed repositories" + (query ? " match this filter." : ".");
-  byId("catalog-list").replaceChildren(...found.map((repo) => {
+  const group = catalogCategory.value;
+  const found = [...repositories.values()].filter((repo) =>
+    (group === "all" || repo.category === group) && repo.name.toLowerCase().includes(query));
+  const ordered = selectRepositories(found, catalogSort.value, found.length);
+  byId("catalog-status").textContent = found.length
+    ? count.format(found.length) + (found.length === 1 ? " indexed repository." : " indexed repositories.")
+    : "No repositories match these filters.";
+  catalogList.replaceChildren(...ordered.map((repo) => {
     const item = makeRepositoryCard(repo);
-    const group = repositories.get(repo.name.toLowerCase())?.category;
-    const details = [REPOSITORY_CATEGORIES[group], sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
+    const details = [REPOSITORY_CATEGORIES[repo.category], sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
     item.append(node("small", details.join(" · "), "catalog-context"));
     return item;
   }));
@@ -313,7 +321,13 @@ newEvents.addEventListener("click", () => {
   refresh.focus();
 });
 catalog.addEventListener("toggle", renderCatalog);
-catalogSearch.addEventListener("input", renderCatalog);
+for (const [key, label] of Object.entries(REPOSITORY_CATEGORIES)) {
+  catalogCategory.append(new Option(label, key));
+}
+byId("catalog-controls").addEventListener("input", () => {
+  renderCatalog();
+  catalogList.scrollTop = 0;
+});
 document.querySelector(".index-link").addEventListener("click", () => { catalog.open = true; });
 if (location.hash === "#catalog") catalog.open = true;
 refresh.addEventListener("click", () => loadFeed(true));

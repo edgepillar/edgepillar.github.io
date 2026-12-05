@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=919e8e5ae35a">
-    <script src="./app.mjs?v=fdce8cac9471" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=84a22b760aeb">
+    <script src="./app.mjs?v=5b9d5614cdea" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -96,7 +96,20 @@
         <p>GitHub scans are scheduled every 30 minutes. This page checks for newer snapshots every minute while visible. GitHub can delay public events, and busy repositories are sampled.</p>
         <details id="catalog">
           <summary>Browse the repository index</summary>
-          <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
+          <div class="catalog-controls" id="catalog-controls">
+            <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
+            <label class="search">Category
+              <select id="catalog-category">
+                <option value="all">All categories</option>
+              </select>
+            </label>
+            <label class="search">Sort by
+              <select id="catalog-sort">
+                <option value="recent">Recently pushed</option>
+                <option value="popular">Most stars</option>
+              </select>
+            </label>
+          </div>
           <p id="catalog-status" role="status">Loading repository index…</p>
           <ul class="catalog-list" id="catalog-list"></ul>
         </details>

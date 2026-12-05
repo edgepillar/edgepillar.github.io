@@ -35,7 +35,7 @@
 body { margin: 0; line-height: 1.5; }
 a { color: var(--green); text-underline-offset: .2em; }
 a:hover { color: var(--text); }
-button, input { font: inherit; }
+button, input, select { font: inherit; }
 button {
   min-height: 44px;
   padding: .55rem .8rem;
@@ -106,7 +106,8 @@ h1 { margin: 0; font: 700 clamp(2.45rem, 5vw, 3.65rem)/1.05 var(--sans); letter-
 .stream-tools { display: flex; align-items: center; gap: .5rem; margin: .68rem 0; }
 .search { display: grid; gap: .35rem; color: var(--muted); font-size: .875rem; }
 .stream-tools .search { flex: 1; min-width: 0; }
-.search input { width: 100%; min-height: 44px; min-width: 0; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--bg); color: var(--text); }
+.search :is(input, select) { width: 100%; min-height: 44px; min-width: 0; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--bg); color: var(--text); }
+.search select { cursor: pointer; }
 .search input::placeholder { color: var(--muted); }
 #refresh { flex: none; font-size: .875rem; }
 .feed-status { margin: 0; color: var(--muted); font: .74rem/1.5 var(--mono); }
@@ -162,7 +163,9 @@ figcaption { font-weight: 650; }
 .coverage > p { max-width: 70ch; color: var(--muted); }
 .coverage details { margin: 1.1rem 0; padding: .65rem .9rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--panel); }
 .coverage summary { cursor: pointer; padding: .45rem 0; }
-.coverage details .search { max-width: 24rem; padding-top: .65rem; }
+.catalog-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem .85rem; padding-top: .65rem; }
+.catalog-controls .search { flex: 1 1 10rem; min-width: 0; }
+.catalog-controls .search:first-child { flex-basis: 18rem; }
 #catalog-status { color: var(--muted); font-size: .875rem; }
 .catalog-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem 1rem; max-height: 22rem; overflow: auto; list-style: none; padding: .25rem .45rem; }
 .catalog-list .repo-card { background: var(--raised); }

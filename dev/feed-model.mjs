@@ -128,6 +128,7 @@ export function parseFeed(feed) {
       clean.language = repo.language;
     }
     if (isCount(repo.stars)) clean.stars = repo.stars;
+    if (isDate(repo.pushedAt)) clean.pushedAt = repo.pushedAt;
     const release = parseRepositoryRelease(repo.release);
     if (release) clean.release = release;
     return clean;

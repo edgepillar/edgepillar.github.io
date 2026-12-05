@@ -149,10 +149,12 @@ async function discover() {
   for (const { item, ecosystem, metadata, searches } of candidates.values()) {
     const matchesPhrases = searches.has(SEARCHES[2]) && searches.has(SEARCHES[3]);
     if (!(ecosystem || metadata || matchesPhrases)) continue;
+    const pushedAt = Date.parse(item.pushed_at);
     repositories.push({
       name: item.full_name,
       id: item.id,
-      activeAt: Math.max(Date.parse(item.pushed_at) || 0, Date.parse(item.updated_at) || 0),
+      activeAt: Math.max(pushedAt || 0, Date.parse(item.updated_at) || 0),
+      pushedAt: Number.isFinite(pushedAt) ? new Date(pushedAt).toISOString() : undefined,
       priority: L2_PROJECT_OWNERS.has(item.full_name.split("/")[0].toLowerCase()),
       source: ecosystem ? "ecosystem" : metadata ? "metadata" : "search",
       fork: item.fork === true,
@@ -369,8 +371,8 @@ async function collect(saved) {
     version: 1,
     scannedAt: new Date(checkedAt).toISOString(),
     coverage: { attempted: pending.length, scanned, limitedSources, sampledRepositories },
-    repositories: repositories.map(({ name, source, fork, archived, description, language, stars }) => ({
-      name, source, fork, archived, description, language, stars, release: releases.get(name),
+    repositories: repositories.map(({ name, source, fork, archived, description, language, stars, pushedAt }) => ({
+      name, source, fork, archived, description, language, stars, pushedAt, release: releases.get(name),
     }))
       .sort((a, b) => a.name.localeCompare(b.name, "en")),
     events: headlines,
