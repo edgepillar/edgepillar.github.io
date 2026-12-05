@@ -65,8 +65,31 @@ button[hidden] { display: none; }
 .primary-nav { flex-wrap: wrap; }
 .mast a, .footer a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; padding-inline: 8px; }
 .home img { display: block; max-width: 100%; height: auto; }
-.route { color: var(--muted); white-space: nowrap; }
-.mast a:not(.home) { color: var(--muted); text-decoration: none; }
+.mast .route {
+  gap: .5rem;
+  padding: .3rem .7rem .3rem .35rem;
+  border: 1px solid var(--control-border);
+  border-radius: .55rem .8rem .8rem .55rem;
+  background: linear-gradient(125deg, #25372a, var(--panel) 75%);
+  color: var(--text);
+  font: 650 1.05rem/1 var(--mono);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color .18s, box-shadow .18s;
+}
+.route-mark {
+  display: grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: .3rem;
+  background: #151f17;
+  color: var(--green);
+  transition: background-color .18s, color .18s;
+}
+.mast .route:is(:hover, :focus-visible) { border-color: var(--green); box-shadow: 0 0 1rem #b3f68a26; }
+.route:is(:hover, :focus-visible) .route-mark { background: var(--green); color: var(--bg); }
+.primary-nav a { color: var(--muted); text-decoration: none; }
 .primary-nav a:is(:hover, [aria-current="location"]) { color: var(--green); }
 .primary-nav a[aria-current="location"] { text-decoration: underline; text-decoration-thickness: 2px; }
 .hero { padding: clamp(2rem, 5vw, 4.15rem) 0 1.6rem; }
@@ -265,7 +288,6 @@ figcaption { font-weight: 650; }
 }
 @media (max-width: 480px) {
   .mast-inner { font-size: .75rem; }
-  .route { font-size: .72rem; }
   .stream-header, .card { padding-inline: .75rem; }
   .event-meta { gap: .25rem .4rem; }
   .toolbar-actions { gap: .35rem; }
