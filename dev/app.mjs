@@ -3,7 +3,7 @@ import {
   activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
 } from "./feed-model.mjs?v=62631ac6f0b7";
 import { appendFormattedRepoName, fetchSnapshot, formatScanTime } from "./view-helpers.mjs?v=9024164e4861";
-import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=1e118188d330";
+import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=ead9ebc89c0a";
 import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
 
 const byId = (id) => document.getElementById(id);
@@ -69,7 +69,14 @@ const calendars = {
   utc: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }),
   local: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }),
 };
-const archiveDates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const historyDates = {
+  utc: new Intl.DateTimeFormat("en-GB", { ...dateOptions, year: "numeric", timeZone: "UTC" }),
+  local: new Intl.DateTimeFormat("en-GB", { ...dateOptions, year: "numeric" }),
+};
+const historyCalendars = {
+  utc: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }),
+  local: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+};
 const count = new Intl.NumberFormat("en");
 const pageSize = 16;
 const catalogPageSize = 16;
@@ -82,6 +89,7 @@ let current;
 let queued;
 let historicalArchive;
 let archiveRequest;
+let archiveForScan;
 let archiveFailed = false;
 let feedValidators = {};
 let repositories = new Map();
@@ -611,8 +619,12 @@ function appendEvents(moveFocus = false) {
 }
 
 function loadVolumeArchive() {
-  if (archiveRequest || archiveFailed) return;
-  archiveRequest = fetch("./volume-history.json", { redirect: "error", signal: AbortSignal.timeout(10000) })
+  if (archiveRequest || archiveForScan === current.scannedAt) return;
+  archiveForScan = current.scannedAt;
+  archiveFailed = false;
+  archiveRequest = fetch("./volume-history.json", {
+    cache: "no-cache", redirect: "error", signal: AbortSignal.timeout(10000),
+  })
     .then((response) => {
       if (!response.ok) throw new Error("Historical volume unavailable.");
       return response.json();
@@ -634,19 +646,19 @@ function renderChart() {
   const archived = Object.hasOwn(HISTORY_RANGES, days);
   const range = VOLUME_RANGES[days];
   chartSource.hidden = !archived;
+  if (archived) loadVolumeArchive();
   if (archived && !historicalArchive) {
     chart.hidden = true;
     byId("chart-dates").hidden = true;
-    chartSource.textContent = "Source: GH Archive";
+    chartSource.textContent = "Source: GitHub public events";
     const message = archiveFailed ? "Historical activity is temporarily unavailable." : "Loading historical activity…";
     byId("chart-summary").textContent = message;
     detail.textContent = message;
-    loadVolumeArchive();
     return;
   }
-  const end = archived ? historicalArchive.end * HISTORY_DAY_MS : Date.parse(current.scannedAt);
+  const end = archived ? Date.now() : Date.parse(current.scannedAt);
   const controls = { query: search.value, category, type: filter };
-  const series = archived ? historicalVolume(historicalArchive, repositories, controls, days)
+  const series = archived ? historicalVolume(historicalArchive, repositories, controls, days, end)
     : eventVolume(current, repositories, controls, days);
   const total = series.reduce((sum, slot) => sum + slot.total, 0);
   const peak = Math.max(...series.map((slot) => slot.total));
@@ -654,29 +666,35 @@ function renderChart() {
   const eventCount = (value) => count.format(value) + (value === 1 ? " event" : " events");
   const windowLabel = " in the last " + days + " days" + (filtered ? " with the current filters" : "");
   const intervalLabel = archived ? HISTORY_RANGES[days] + "-day" : range.interval;
-  byId("chart-summary").textContent = eventCount(total) + windowLabel
-    + ". Peak " + intervalLabel + " interval: " + eventCount(peak) + ".";
+  const totalLabel = count.format(total) + (archived ? " observed" : "") + (total === 1 ? " event" : " events");
+  const date = archived ? historyDates[timeZone.value] : dates[timeZone.value];
   if (archived) {
-    chartSource.textContent = "GH Archive through " + archiveDates.format(end - HISTORY_DAY_MS) + " (UTC).";
-    if (series[0].start < historicalArchive.start * HISTORY_DAY_MS) {
-      chartSource.textContent += " Archive starts " + archiveDates.format(historicalArchive.start * HISTORY_DAY_MS) + ".";
-    }
+    const sampled = series.reduce((sum, slot) => sum + slot.sampledMs, 0) / HISTORY_DAY_MS;
+    const measured = sampled > 0 && sampled < 1 ? "Less than 1 day" : count.format(Math.round(sampled)) + " of " + days + " days";
+    const lastSample = historicalArchive.windows.at(-1)?.[1];
+    chartSource.textContent = measured + " sampled from GitHub public events."
+      + (lastSample === undefined ? "" : " Latest sample: " + date.format(lastSample) + ".")
+      + (sampled < days ? " Striped intervals have missing data." : "");
   }
-  chart.hidden = !total;
-  byId("chart-dates").hidden = !total;
-  if (!total) {
+  byId("chart-summary").textContent = totalLabel + windowLabel + ". Peak " + intervalLabel + " interval: " + eventCount(peak) + "."
+    + (archived ? " " + chartSource.textContent : "");
+  chart.hidden = !archived && !total;
+  byId("chart-dates").hidden = chart.hidden;
+  if (chart.hidden) {
     chart.replaceChildren();
     detail.textContent = eventCount(0) + windowLabel + ".";
     return;
   }
 
-  const date = archived ? archiveDates : dates[timeZone.value];
   const svg = "http://www.w3.org/2000/svg";
-  detail.textContent = eventCount(total) + windowLabel + ".";
+  detail.textContent = totalLabel + windowLabel + ".";
   chart.replaceChildren(...series.map((slot) => {
     const bar = node("button", undefined, "bar");
     bar.type = "button";
-    const availability = slot.available === false ? "No archived data" : eventCount(slot.total);
+    const missing = archived && !slot.sampledMs && !slot.total;
+    const partial = archived && !missing && slot.sampledMs < slot.end - slot.start;
+    if (missing || partial) bar.dataset.coverage = missing ? "missing" : "partial";
+    const availability = missing ? "No GitHub data" : eventCount(slot.total) + (partial ? " observed · partial coverage" : "");
     bar.setAttribute("aria-label", date.format(slot.start) + ": " + availability);
     bar.setAttribute("aria-pressed", "false");
     const graphic = document.createElementNS(svg, "svg");
@@ -684,7 +702,7 @@ function renderChart() {
     graphic.setAttribute("preserveAspectRatio", "none");
     graphic.setAttribute("aria-hidden", "true");
     let y = 100;
-    const segments = slot.total ? Object.entries(slot.kinds) : [["empty", 0]];
+    const segments = missing ? [] : slot.total ? Object.entries(slot.kinds) : [["empty", 0]];
     for (const [kind, volume] of segments) {
       if (!volume && kind !== "empty") continue;
       const height = volume ? volume * 100 / peak : 2;
@@ -697,10 +715,10 @@ function renderChart() {
       graphic.append(segment);
     }
     bar.append(graphic);
-    const interval = date.format(slot.start) + " – " + date.format(archived ? slot.end - HISTORY_DAY_MS : slot.start + range.bucketMs);
+    const interval = date.format(slot.start) + " – " + date.format(archived ? slot.end : slot.start + range.bucketMs);
     const breakdown = Object.entries(slot.kinds).map(([kind, value]) => kinds[kind] + " " + count.format(value)).join(" · ");
     const show = () => {
-      const message = interval + ": " + availability + (slot.available === false ? "" : " · " + breakdown);
+      const message = interval + ": " + availability + (missing ? "" : " · " + breakdown);
       if (detail.textContent !== message) detail.textContent = message;
     };
     bar.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") show(); });
@@ -712,9 +730,9 @@ function renderChart() {
     });
     return bar;
   }));
-  const calendar = archived ? archiveDates : calendars[timeZone.value];
+  const calendar = archived ? historyCalendars[timeZone.value] : calendars[timeZone.value];
   byId("chart-dates").replaceChildren(node("span", calendar.format(series[0].start)),
-    node("span", calendar.format(archived ? end - HISTORY_DAY_MS : end)));
+    node("span", calendar.format(end)));
 }
 
 function enableChartScrubbing() {
@@ -928,7 +946,7 @@ for (const button of typeButtons) {
 categorySelect.addEventListener("change", () => selectActivityFilters(categorySelect.value, filter));
 typeSelect.addEventListener("change", () => selectActivityFilters(category, typeSelect.value));
 chartWindow.addEventListener("change", () => {
-  archiveFailed = false;
+  if (archiveFailed) archiveForScan = undefined;
   if (current) renderChart();
 });
 search.addEventListener("input", () => applyActivityFilters(false));

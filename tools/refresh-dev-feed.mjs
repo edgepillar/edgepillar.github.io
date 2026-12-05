@@ -6,6 +6,7 @@ import {
 } from "../dev/feed-model.mjs";
 import { ApiError, boundedJson, createGitHubClient } from "./feed-github.mjs";
 import { readEventPages, saveEventPages, scanEventPages, scanIsDue } from "./feed-event-pages.mjs";
+import { readVolumeHistory, retainVolumeHistory } from "./refresh-volume-history.mjs";
 
 const LIVE_FEED = "https://edgepillar.com/dev/feed.json";
 const ECOSYSTEM_ACCOUNTS = [...L2_PROJECT_ACCOUNTS, "zenon-network", "sol-znn", "ZenonOrg", "zenonhub-io", "hypercore-one", "zenon-tools", "Cano-Wallet", "zenon-red"];
@@ -21,6 +22,7 @@ const SEARCHES = [
   "syrius in:name", "zenon in:name",
 ];
 const output = resolve(process.argv[2] || "dev/feed.json");
+const historyOutput = process.argv[3] ? resolve(process.argv[3]) : undefined;
 const cachePath = process.env.ZENON_EVENT_CACHE;
 
 function hasMetadataMatch(item, fromCommunity) {
@@ -389,7 +391,7 @@ async function collect(saved, curation, checkedAt) {
   const index = repositories.map(({ name, source, category, fork, archived, description, language, stars, pushedAt }) => ({
     name, source, category, fork, archived, description, language, stars, pushedAt, release: releases.get(name),
   })).sort((a, b) => a.name.localeCompare(b.name, "en"));
-  return parseFeed({
+  const feed = parseFeed({
     version: 1,
     scannedAt: new Date(checkedAt).toISOString(),
     coverage: {
@@ -404,13 +406,14 @@ async function collect(saved, curation, checkedAt) {
     events: headlines,
     volume: buildVolumeHistory(records, index, checkedAt),
   });
+  return { feed, records };
 }
 
-async function save(feed) {
-  await mkdir(dirname(output), { recursive: true });
-  const temporary = output + ".tmp-" + process.pid;
-  await writeFile(temporary, JSON.stringify(feed) + "\n", { flag: "wx" });
-  await rename(temporary, output);
+async function save(path, snapshot) {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = path + ".tmp-" + process.pid;
+  await writeFile(temporary, JSON.stringify(snapshot) + "\n", { flag: "wx" });
+  await rename(temporary, path);
 }
 
 async function main() {
@@ -440,10 +443,11 @@ async function main() {
     return !curation.excluded.has(key) && (curation.categoryOf.get(key) ?? repo.category) === repo.category;
   })).sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
   let feed = fallback;
+  let records;
   if (!onActions || previous !== fallback || scanIsDue(previous, checkedAt)
     || process.env.GITHUB_EVENT_NAME === "workflow_dispatch") {
     try {
-      feed = await collect([staged, previous], curation, checkedAt);
+      ({ feed, records } = await collect([staged, previous], curation, checkedAt));
     } catch (error) {
       if (!onActions || !fallback) throw error;
       if (error instanceof ApiError) console.warn(error.message);
@@ -454,7 +458,12 @@ async function main() {
     console.log("The published feed is still within its refresh interval.");
     if (scheduled) return;
   }
-  await save(feed);
+  if (historyOutput) {
+    const histories = await readVolumeHistory(historyOutput, onActions);
+    const history = retainVolumeHistory(feed, records, histories);
+    await save(historyOutput, history);
+  }
+  await save(output, feed);
   await setOutput("publish", "true");
   console.log("Scanned " + feed.coverage.scanned + " of " + feed.repositories.length + " public repositories. Snapshot contains " + feed.events.length + " events.");
   console.log("Available public headlines: " + feed.events.filter((event) => event.headline).length + ".");

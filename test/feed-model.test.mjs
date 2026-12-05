@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { activityAutoLoadLimit, buildVolumeHistory, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline } from "../dev/feed-model.mjs";
-import { historicalVolume, parseHistoricalVolume } from "../dev/volume-history.mjs";
+import { historicalVolume, HISTORY_DAY_MS, parseHistoricalVolume } from "../dev/volume-history.mjs";
+import { retainVolumeHistory } from "../tools/refresh-volume-history.mjs";
 
 const at = "2026-12-05T18:00:00.000Z";
 const scope = "owner/wallet";
@@ -118,34 +119,66 @@ test("volume buckets validate repository indexes, time slots, and sample counts"
   }
 });
 
-test("historical ranges use archived public records and preserve the activity filters", () => {
+test("historical ranges end at the current time and mark unavailable coverage", () => {
+  const through = Date.parse("2026-12-05T23:15:00.000Z");
+  const now = Date.parse("2026-12-06T00:15:00.000Z");
+  const early = through - 200 * HISTORY_DAY_MS;
+  const recent = through - 20 * HISTORY_DAY_MS;
   const history = parseHistoricalVolume({
-    version: 1,
-    start: 20200,
-    end: 20500,
+    version: 2,
+    through,
+    windows: [[early, early + HISTORY_DAY_MS], [through - 30 * HISTORY_DAY_MS, through]],
     repositories: [scope, "owner/node", "former/removed"],
-    rows: [[0, 20200, 0, 3, 0, 0], [0, 20480, 1, 0, 1, 0],
-      [1, 20480, 10, 0, 0, 0], [2, 20480, 100, 0, 0, 0]],
+    rows: [[0, "1", early, 1], [0, "2", recent, 0], [0, "3", recent, 2],
+      [1, "4", recent, 0], [2, "5", recent, 0]],
   });
   const repos = new Map([[scope, { category: "wallets" }], ["owner/node", { category: "core" }]]);
   const filters = { query: "owner", category: "wallets", type: "all" };
   const total = (buckets) => buckets.reduce((sum, { total }) => sum + total, 0);
-  assert.equal(total(historicalVolume(history, repos, filters, 90)), 2);
-  const long = historicalVolume(history, repos, filters, 365);
-  assert.equal(total(long), 5);
-  assert.equal(long[0].available, false);
-  assert.equal(long.at(-1).available, true);
-  assert.equal(total(historicalVolume(history, repos, { ...filters, category: "all", type: "push" }, 90)), 11);
-  assert.equal(total(historicalVolume(history, repos, { ...filters, query: "owner/node" }, 365)), 0);
-  assert.throws(() => parseHistoricalVolume({ ...history, rows: [...history.rows, history.rows[0]] }), /Invalid archive event row/);
+  const short = historicalVolume(history, repos, filters, 90, now);
+  const long = historicalVolume(history, repos, filters, 365, now);
+  assert.equal(total(short), 2);
+  assert.equal(total(long), 3);
+  for (const [days, series] of [[90, short], [365, long]]) {
+    assert.equal(series[0].start, now - days * HISTORY_DAY_MS);
+    assert.equal(series[0].sampledMs, 0);
+    assert.equal(series.at(-1).end, now);
+    assert.ok(series.at(-1).sampledMs < series.at(-1).end - series.at(-1).start);
+  }
+  assert.equal(short.reduce((sum, slot) => sum + slot.sampledMs, 0), 30 * HISTORY_DAY_MS);
+  assert.equal(long.reduce((sum, slot) => sum + slot.sampledMs, 0), 31 * HISTORY_DAY_MS);
+  assert.equal(total(historicalVolume(history, repos, { ...filters, category: "all", type: "push" }, 90, now)), 2);
+  assert.equal(total(historicalVolume(history, repos, { ...filters, query: "owner/node" }, 365, now)), 0);
+  assert.throws(() => parseHistoricalVolume({ ...history, version: 1 }), /Invalid GitHub activity history/);
+  assert.throws(() => parseHistoricalVolume({ ...history, rows: [history.rows[0], ...history.rows] }), /Invalid GitHub history event/);
 });
 
-test("the archive seed includes observed events more than 90 days old", () => {
+test("historical samples retain verified events once and remove unindexed repositories", () => {
+  const feed = snapshot();
+  const checkedAt = Date.parse(feed.scannedAt);
+  const oldAt = checkedAt - 40 * HISTORY_DAY_MS;
+  const previous = parseHistoricalVolume({
+    version: 2,
+    through: checkedAt - 10,
+    repositories: ["former/removed", scope],
+    windows: [[oldAt, oldAt + 20], [checkedAt - 100, checkedAt - 10]],
+    rows: [[1, "2", oldAt, 0], [0, "1", checkedAt - 50, 2], [1, "42", checkedAt - 20, 1]],
+  });
+  const history = retainVolumeHistory(feed, feed.events, [previous]);
+  assert.deepEqual(history.repositories, [scope]);
+  assert.deepEqual(history.rows, [[0, "2", oldAt, 0], [0, "42", checkedAt, 1]]);
+  assert.deepEqual(history.windows, [[oldAt, oldAt + 20], [checkedAt - 30 * HISTORY_DAY_MS, checkedAt]]);
+  const fallback = retainVolumeHistory(feed, undefined, [previous]);
+  assert.deepEqual(fallback.windows, previous.windows);
+});
+
+test("the archive seed contains deduplicated observations from a GitHub scan", () => {
   const feed = parseFeed(JSON.parse(file("dev/feed.json")));
   const archive = parseHistoricalVolume(JSON.parse(file("dev/volume-history.json")));
   const indexed = new Set(feed.repositories.map(({ name }) => name.toLowerCase()));
-  assert.equal(archive.end - archive.start, 365);
-  assert.ok(archive.rows.some(([repo, day]) => day < archive.end - 90 && indexed.has(archive.repositories[repo].toLowerCase())));
+  assert.equal(archive.windows.at(-1)[1], archive.through);
+  assert.ok(archive.rows.some(([repo, , at]) => at < archive.through - 14 * HISTORY_DAY_MS
+    && indexed.has(archive.repositories[repo].toLowerCase())));
 });
 
 test("automatic pagination is independent per list and resets only on changed filters", () => {

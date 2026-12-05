@@ -57,7 +57,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.ZENON_FEED_TOKEN || github.token }}
           ZENON_EVENT_CACHE: ${{ runner.temp }}/zenon-event-pages.json
-        run: node tools/refresh-dev-feed.mjs _site/dev/feed.json
+        run: node tools/refresh-dev-feed.mjs _site/dev/feed.json _site/dev/volume-history.json
       - name: Save public Zenon event pages
         if: github.event_name != 'pull_request' && !cancelled() && steps.zenon.outputs.cache_updated == 'true'
         continue-on-error: true
@@ -71,10 +71,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node tools/refresh-repositories.mjs _site || echo "::warning::Repository refresh failed; publishing the saved snapshot."
-      - name: Refresh historical event volume
-        if: steps.zenon.outputs.publish == 'true'
-        run: |
-          node tools/refresh-volume-history.mjs _site/dev/feed.json _site/dev/volume-history.json || echo "::warning::GH Archive refresh failed; publishing the saved history."
       - name: Upload public files
         if: steps.zenon.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
