@@ -367,8 +367,12 @@ newEvents.addEventListener("click", () => {
   refresh.focus();
 });
 catalog.addEventListener("toggle", () => {
-  if (catalog.open) renderCatalog();
-  else catalogMoreObserver?.unobserve(catalogMore);
+  if (catalog.open) {
+    renderCatalog();
+    if (location.hash === "#catalog") catalog.scrollIntoView({ block: "start" });
+  } else {
+    catalogMoreObserver?.unobserve(catalogMore);
+  }
 });
 for (const [key, label] of Object.entries(REPOSITORY_CATEGORIES)) {
   catalogCategory.append(new Option(label, key));
@@ -379,7 +383,9 @@ byId("catalog-controls").addEventListener("input", () => {
   if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
 });
 catalogMore.addEventListener("click", () => appendCatalog(true));
-document.querySelector(".index-link").addEventListener("click", () => { catalog.open = true; });
+for (const link of document.querySelectorAll('a[href="#catalog"]')) {
+  link.addEventListener("click", () => { catalog.open = true; });
+}
 if (location.hash === "#catalog") catalog.open = true;
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });

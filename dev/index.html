@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=daa057dc6e6c">
-    <script src="./app.mjs?v=32800a12822e" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=717ba96e8f3d">
+    <script src="./app.mjs?v=83bcbf1e3296" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -45,7 +45,10 @@
             <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
             <button type="button" data-filter="release" aria-pressed="false">Releases</button>
           </div>
-          <label class="search activity-search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
+          <div class="activity-search-tools">
+            <label class="search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
+            <a class="activity-index-link" href="#catalog">Repo Index</a>
+          </div>
           <label class="search activity-select">Category <select id="activity-category" aria-controls="events active-repos"></select></label>
           <label class="search activity-select">Event type <select id="activity-type" aria-controls="events active-repos"></select></label>
         </div>
@@ -92,7 +95,7 @@
         <p>All public repositories from <a href="https://github.com/Zeno-L2" rel="noreferrer">Zeno L2</a> and <a href="https://github.com/Zenoglyphs-VM" rel="noreferrer">Zenoglyphs VM</a> are indexed under L2 &amp; BTC R&amp;D.</p>
         <p>Category counts show repositories with events in the current snapshot. Known projects and their repository families are grouped together. Other projects are listed under Ecosystem.</p>
         <p>GitHub scans are scheduled every 30 minutes. This page checks for newer snapshots every minute while visible. GitHub can delay public events, and busy repositories are sampled.</p>
-        <details id="catalog">
+        <details id="catalog" tabindex="-1">
           <summary>Browse the repository index</summary>
           <div class="catalog-controls sticky-controls" id="catalog-controls">
             <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
