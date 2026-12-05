@@ -115,7 +115,9 @@ h1 { margin: 0; font: 700 clamp(2.45rem, 5vw, 3.65rem)/1.05 var(--sans); letter-
 .toolbar-action:hover { border-color: var(--muted); }
 .toolbar-action:disabled { border-color: var(--border); cursor: default; }
 .copy-link { min-width: 5.6rem; justify-content: center; }
-.shared-filter-actions:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: inherit; }
+.shared-filter-actions:not([hidden]), .shared-filter-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: inherit; }
+.shared-filter-actions { align-items: center; }
+.shared-filters-label { padding: .2rem .5rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--raised); color: var(--muted); font: .72rem/1.4 var(--mono); white-space: nowrap; }
 .shared-filter-actions .toolbar-action { color: var(--green); }
 .save-shared-filters:not(:disabled) { border-color: #4a6447; background: #253525; }
 .filter-save-status { align-self: center; color: var(--muted); font-size: .86rem; }
