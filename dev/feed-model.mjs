@@ -10,13 +10,16 @@ export const EVENT_LABELS = Object.freeze({
 });
 
 export const REPOSITORY_CATEGORIES = Object.freeze({
-  core: "Core & Wallets",
-  tools: "SDKs & Tools",
-  research: "L2 & BTC R&D",
-  ecosystem: "Ecosystem",
+  core: "Nodes & Infrastructure",
+  wallets: "Wallets",
+  tools: "SDKs & Dev Tools",
+  data: "Explorers & Data",
+  bridges: "Bridges & Swaps",
+  l2: "L2 & Extension Chains",
+  research: "Research & Specs",
+  ecosystem: "Community & Apps",
 });
 export const L2_PROJECT_ACCOUNTS = Object.freeze(["Zeno-L2", "Zenoglyphs-VM"]);
-const L2_PROJECT_OWNERS = new Set(L2_PROJECT_ACCOUNTS.map((name) => name.toLowerCase()));
 const PROJECT_DESCRIPTIONS = new Map([
   ["argon2_ffi", "Argon2 password hashing bindings used by Syrius."],
   ["bridge.mainnet.zenon.community", "Web interface for the Zenon mainnet bridge."],
@@ -35,42 +38,22 @@ const PROJECT_DESCRIPTIONS = new Map([
   ["znn-pow-links-cpp", "C++ library for Zenon proof-of-work links."],
 ]);
 
-const CATEGORY_BY_REPOSITORY = new Map([
-  ["cano-wallet/app", "core"],
-  ["btc-moonshot/spec", "research"],
+const OWNER_CATEGORY = Object.freeze({ "zeno-l2": "l2", "zenoglyphs-vm": "l2", "zenon-red": "ecosystem" });
+const CATEGORY_RULES = Object.freeze([
+  ["wallets", /^syrius|syrius-(extension|mobile|launcher|wallet)|nom-webwallet|\bnomx\b/],
+  ["bridges", /bridge|orchestrator|htlc|watchtower|\bswaps?\b|-swap|zwap|wznn|wqsr|ferry|\btss\b|tss-lib|atomic/],
+  ["l2", /supernova|hyperqube|\bqube|qubestr|qubepad|hypersignal|\bzvm\b|zenoglyph|extension[- ]chain|\bzeno\b|zeno-|off-chain execution/],
+  ["tools", /\bsdk\b|-sdk|sdk-|\bcli\b|-cli\b|cli-|librar|\bffi\b|wallet[- ]?api|walletapi|\bmcp\b|-mcp|mcp-|vanity|address-generator|pow-links|argon2|\bzdk\b|-zdk|dleq|signing|verify-|nom-ui|component|znn-ts|znn-js|pyznn|znn-php|\bphp sdk|transaction-sender|airdrop|integration guide/],
+  ["wallets", /syrius|wallet|\bcano\b|cano-|ledger-app|walletconnect|wallet-connect|\bnomx\b/],
+  ["research", /\bspv\b|-spv|\bbtc\b|-btc|bitcoin|ptlc|post-quantum|consensus|-spec\b|specification|research|vault|frost|\bzips?\b|improvement proposal|unikernel|proof[- ]of[- ]concept|\bpocs?\b|experiment|resilience|dynamic-plasma|simulat/],
+  ["data", /explorer|indexer|-scan\b|nom-scan|parser|refiner|snapshot|tracker|dashboard|analytics|\bstats\b|coingecko|calculator|metronom|visuali|zenon-tools|tools-zenon|zenon\.tools|zenonhub|balances|rewards/],
+  ["core", /go-zenon|zennon|zenon-rs|\bnode\b|-node|\bnodes\b|pillar|sentinel|sentry|sentrify|deploy|nomctl|controller|testnet|devnet|docker|exporter|health|ansible|-ops\b|releases|governance|fuzz|speedtest|nginx|troubleshoot|\bvps\b|znnd|faucet|light client|light-client|load ?test|reverse proxy|genesis/],
 ]);
-const PROJECT_GROUPS = {
-  research: [
-    /^(?:zenon-btc|zenon-spv|zeno-l2|zeno-executor|zeno-docs)(?:-|$)/,
-    /^(?:bitcoin-payments-zenon|go-zenon-btc-bridge|ptlc-console|zenon-developer-commons)$/,
-  ],
-  core: [
-    /^go-zenon(?:-v\d+|-releases|-devnet|-governance|-sort-unwraps)?$/,
-    /^syrius(?:-|$)/,
-    /^(?:go-syrius|nom-webwallet|cano-wallet|cano-fork|wallet-connect-syrius-demo)$/,
-    /^zenon-(?:consensus-upgrade|rs|post-quantum|light-client)$/,
-  ],
-  tools: [
-    /^znn-(?:sdk|typescript-sdk|ts|js|cli|controller|ledger|walletapi|pow|php)(?:-|$)/,
-    /^znn-(?:node-parser|node-deployer|address-generator|vanity-address-generator)(?:-|$)/,
-    /^zenon-(?:sdk|typescript-sdk)(?:-|$)/,
-    /^go-zenon-(?:fuzz|ops|health-check|pillar-version|spec|version|speedtest|api-aws)(?:-|$)/,
-    /^nom-(?:ts-indexer|indexer|data-refiner|snapshot-utility)$/,
-    /^ledger-(?:ffi|app-zenon)(?:-|$)/,
-    /^(?:argon2-ffi|dockerized-testnet|go-dleq|go-zdk|hqz-node-parser|nomctl|pyznn|znnd-exporter)$/,
-  ],
-};
-
-export function repositoryCategory(fullName) {
-  const slug = fullName.toLowerCase();
-  const override = CATEGORY_BY_REPOSITORY.get(slug);
-  if (override) return override;
-  const [owner, name] = slug.split("/");
-  const project = name.replace(/[_.]+/g, "-");
-  if (L2_PROJECT_OWNERS.has(owner)) return "research";
-  for (const [category, patterns] of Object.entries(PROJECT_GROUPS)) {
-    if (patterns.some((pattern) => pattern.test(project))) return category;
-  }
+export function repositoryCategory(fullName, description = "") {
+  const [owner, name] = fullName.toLowerCase().split("/");
+  if (Object.hasOwn(OWNER_CATEGORY, owner)) return OWNER_CATEGORY[owner];
+  const text = name.replace(/[_.]+/g, "-") + " " + String(description || "").toLowerCase();
+  for (const [category, pattern] of CATEGORY_RULES) if (pattern.test(text)) return category;
   return "ecosystem";
 }
 
@@ -116,13 +99,15 @@ export function parseFeed(feed) {
   const names = new Set();
   const repositories = feed.repositories.map((repo) => {
     if (typeof repo?.name !== "string" || !REPOSITORY_NAME.test(repo.name)
-      || names.has(repo.name.toLowerCase()) || !["ecosystem", "metadata", "search"].includes(repo.source)
+      || names.has(repo.name.toLowerCase()) || !["ecosystem", "metadata", "curated", "search"].includes(repo.source)
       || typeof repo.fork !== "boolean" || typeof repo.archived !== "boolean") {
       throw new Error("Invalid repository in snapshot.");
     }
     names.add(repo.name.toLowerCase());
     const clean = { name: repo.name, source: repo.source, fork: repo.fork, archived: repo.archived };
     const description = safeHeadline(repo.description) || PROJECT_DESCRIPTIONS.get(repo.name.split("/")[1].toLowerCase());
+    clean.category = typeof repo.category === "string" && Object.hasOwn(REPOSITORY_CATEGORIES, repo.category)
+      ? repo.category : repositoryCategory(repo.name, description);
     if (description) clean.description = description;
     if (typeof repo.language === "string" && /^[a-z\d][a-z\d .+#_\-]{0,39}$/i.test(repo.language)) {
       clean.language = repo.language;

@@ -1,13 +1,13 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
-  COMMIT_HASH, L2_PROJECT_ACCOUNTS, MAX_EVENTS, MAX_REPOSITORIES, REPOSITORY_NAME, WINDOW_DAYS,
-  parseFeed, parseRepositoryRelease, safeHeadline,
+  COMMIT_HASH, L2_PROJECT_ACCOUNTS, MAX_EVENTS, MAX_REPOSITORIES, REPOSITORY_CATEGORIES, REPOSITORY_NAME, WINDOW_DAYS,
+  parseFeed, parseRepositoryRelease, repositoryCategory, safeHeadline,
 } from "../dev/feed-model.mjs";
 
 const API = "https://api.github.com";
 const LIVE_FEED = "https://edgepillar.com/dev/feed.json";
-const ECOSYSTEM_ACCOUNTS = [...L2_PROJECT_ACCOUNTS, "zenon-network", "sol-znn", "ZenonOrg", "zenonhub-io", "hypercore-one", "zenon-tools", "Cano-Wallet"];
+const ECOSYSTEM_ACCOUNTS = [...L2_PROJECT_ACCOUNTS, "zenon-network", "sol-znn", "ZenonOrg", "zenonhub-io", "hypercore-one", "zenon-tools", "Cano-Wallet", "zenon-red"];
 const L2_PROJECT_OWNERS = new Set(L2_PROJECT_ACCOUNTS.map((login) => login.toLowerCase()));
 const COMMUNITY_ACCOUNTS = ["edgepillar", "0x3639", "TminusZ", "digitalSloth"];
 const COMMUNITY_PROJECTS = new Set([
@@ -90,16 +90,105 @@ function hasMetadataMatch(item, fromCommunity) {
     || knownName.test(name) || (fromCommunity && COMMUNITY_PROJECTS.has(name));
 }
 
-async function discover() {
+async function loadCuration() {
+  const data = JSON.parse(await readFile(new URL("./zenon-repository-curation.json", import.meta.url), "utf8"));
+  if (!Array.isArray(data?.exclude) || !Array.isArray(data.include)
+    || !data.categories || typeof data.categories !== "object" || Array.isArray(data.categories)) {
+    throw new Error("Invalid repository curation file.");
+  }
+
+  function repositoryKey(name) {
+    if (typeof name !== "string" || !REPOSITORY_NAME.test(name)) throw new Error("Invalid curated repository name.");
+    return name.toLowerCase();
+  }
+
+  const excluded = new Set(data.exclude.map((entry) => repositoryKey(entry?.name)));
+  const curatedKeys = new Set(data.include.map(repositoryKey));
+  if (excluded.size !== data.exclude.length || curatedKeys.size !== data.include.length
+    || [...curatedKeys].some((key) => excluded.has(key))) throw new Error("Duplicate or conflicting curated repositories.");
+
+  const categoryOf = new Map();
+  for (const [category, names] of Object.entries(data.categories)) {
+    if (!Object.hasOwn(REPOSITORY_CATEGORIES, category) || !Array.isArray(names)) throw new Error("Invalid curated category.");
+    for (const name of names) {
+      const key = repositoryKey(name);
+      if (excluded.has(key) || categoryOf.has(key)) throw new Error("Duplicate or excluded repository in curated categories.");
+      categoryOf.set(key, category);
+    }
+  }
+  return { excluded, curated: data.include, categoryOf };
+}
+
+async function addCuratedRepositories(curated, candidates, add) {
+  const pending = [];
+  for (const name of curated) {
+    const candidate = candidates.get(name.toLowerCase());
+    if (candidate) candidate.curated = true;
+    else pending.push(name);
+  }
+
+  const batchSize = 40;
+  const unavailable = [];
+  let limitedSources = 0;
+  console.log("Curated discovery: " + pending.length + " repository lookups in " + Math.ceil(pending.length / batchSize) + " GraphQL batches.");
+  for (let start = 0; start < pending.length; start += batchSize) {
+    const batch = pending.slice(start, start + batchSize);
+    const fields = batch.map((name, index) => {
+      const [owner, repository] = name.split("/").map((part) => JSON.stringify(part));
+      return "r" + index + ":repository(owner:" + owner + ",name:" + repository + "){databaseId nameWithOwner visibility "
+        + "isPrivate isFork isArchived isDisabled description homepageUrl primaryLanguage{name} stargazerCount "
+        + "pushedAt updatedAt repositoryTopics(first:20){nodes{topic{name}}}}";
+    });
+    try {
+      const { data } = await github("/graphql", "query{" + fields.join(" ") + "}");
+      if (data?.errors?.some((error) => error.type === "RATE_LIMITED" || /rate limit/i.test(error.message))) {
+        rateLimited = true;
+        throw new ApiError(429, true);
+      }
+      if (!data?.data || typeof data.data !== "object") throw new Error("Invalid curated repository response.");
+      for (const [index, name] of batch.entries()) {
+        const repo = data.data["r" + index];
+        if (repo?.visibility !== "PUBLIC" || repo.isPrivate || repo.isDisabled) {
+          unavailable.push(name);
+          continue;
+        }
+        add({
+          id: repo.databaseId,
+          full_name: repo.nameWithOwner,
+          private: repo.isPrivate,
+          disabled: repo.isDisabled,
+          fork: repo.isFork,
+          archived: repo.isArchived,
+          description: repo.description,
+          homepage: repo.homepageUrl,
+          language: repo.primaryLanguage?.name ?? null,
+          stargazers_count: repo.stargazerCount,
+          pushed_at: repo.pushedAt,
+          updated_at: repo.updatedAt,
+          topics: repo.repositoryTopics?.nodes?.map((node) => node?.topic?.name),
+        }, false, false, undefined, true);
+      }
+    } catch (error) {
+      if (error.rateLimited) throw error;
+      limitedSources += 1;
+    }
+  }
+  if (unavailable.length) console.warn("Unavailable curated repositories (" + unavailable.length + "): " + unavailable.join(", ") + ".");
+  return limitedSources;
+}
+
+async function discover({ excluded, curated, categoryOf }) {
   const candidates = new Map();
   let limitedSources = 0;
-  function add(item, ecosystem, community, search) {
+  function add(item, ecosystem, community, search, fromCuration = false) {
     if (item?.private !== false || item.disabled || typeof item.full_name !== "string"
       || !REPOSITORY_NAME.test(item.full_name) || !Number.isSafeInteger(item.id)) return;
     const key = item.full_name.toLowerCase();
-    const candidate = candidates.get(key) || { item, ecosystem: false, metadata: false, searches: new Set() };
+    if (excluded.has(key)) return;
+    const candidate = candidates.get(key) || { item, ecosystem: false, metadata: false, curated: false, searches: new Set() };
     candidate.ecosystem ||= ecosystem;
     candidate.metadata ||= hasMetadataMatch(item, community);
+    candidate.curated ||= fromCuration;
     if (search) candidate.searches.add(search);
     candidates.set(key, candidate);
   }
@@ -145,10 +234,12 @@ async function discover() {
     }
   }
 
+  limitedSources += await addCuratedRepositories(curated, candidates, add);
+
   const repositories = [];
-  for (const { item, ecosystem, metadata, searches } of candidates.values()) {
+  for (const [key, { item, ecosystem, metadata, curated: listed, searches }] of candidates) {
     const matchesPhrases = searches.has(SEARCHES[2]) && searches.has(SEARCHES[3]);
-    if (!(ecosystem || metadata || matchesPhrases)) continue;
+    if (!(ecosystem || metadata || matchesPhrases || listed)) continue;
     const pushedAt = Date.parse(item.pushed_at);
     repositories.push({
       name: item.full_name,
@@ -156,7 +247,8 @@ async function discover() {
       activeAt: Math.max(pushedAt || 0, Date.parse(item.updated_at) || 0),
       pushedAt: Number.isFinite(pushedAt) ? new Date(pushedAt).toISOString() : undefined,
       priority: L2_PROJECT_OWNERS.has(item.full_name.split("/")[0].toLowerCase()),
-      source: ecosystem ? "ecosystem" : metadata ? "metadata" : "search",
+      source: ecosystem ? "ecosystem" : metadata ? "metadata" : listed ? "curated" : "search",
+      category: categoryOf.get(key) ?? repositoryCategory(item.full_name, item.description),
       fork: item.fork === true,
       archived: item.archived === true,
       description: item.description,
@@ -167,7 +259,10 @@ async function discover() {
   repositories.sort((a, b) => Number(b.priority) - Number(a.priority) || b.activeAt - a.activeAt || a.name.localeCompare(b.name, "en"));
   if (repositories.length < 20) throw new Error("Too few public repositories were discovered.");
   if (repositories.length > MAX_REPOSITORIES) limitedSources += 1;
-  return { repositories: repositories.slice(0, MAX_REPOSITORIES), limitedSources };
+  const indexed = repositories.slice(0, MAX_REPOSITORIES);
+  const indexedKeys = new Set(indexed.map((repo) => repo.name.toLowerCase()));
+  console.log("Reviewed repositories outside the index: " + [...categoryOf.keys()].filter((key) => !indexedKeys.has(key)).length + ".");
+  return { repositories: indexed, limitedSources };
 }
 
 function normalizeEvent(item, repo) {
@@ -337,8 +432,8 @@ async function loadLatestReleases(repositories, saved) {
   return releases;
 }
 
-async function collect(saved) {
-  const { repositories, limitedSources } = await discover();
+async function collect(saved, curation) {
+  const { repositories, limitedSources } = await discover(curation);
   const pending = repositories.slice(0, SCAN_LIMIT);
   const events = new Map();
   let cursor = 0;
@@ -371,8 +466,8 @@ async function collect(saved) {
     version: 1,
     scannedAt: new Date(checkedAt).toISOString(),
     coverage: { attempted: pending.length, scanned, limitedSources, sampledRepositories },
-    repositories: repositories.map(({ name, source, fork, archived, description, language, stars, pushedAt }) => ({
-      name, source, fork, archived, description, language, stars, pushedAt, release: releases.get(name),
+    repositories: repositories.map(({ name, source, category, fork, archived, description, language, stars, pushedAt }) => ({
+      name, source, category, fork, archived, description, language, stars, pushedAt, release: releases.get(name),
     }))
       .sort((a, b) => a.name.localeCompare(b.name, "en")),
     events: headlines,
@@ -388,6 +483,7 @@ async function save(feed) {
 
 async function main() {
   if (!process.env.GH_TOKEN) throw new Error("Set GH_TOKEN for the public GitHub scan.");
+  const curation = await loadCuration();
   let previous;
   let staged;
   try {
@@ -406,11 +502,16 @@ async function main() {
   }
   let feed;
   try {
-    feed = await collect([staged, previous]);
+    feed = await collect([staged, previous], curation);
   } catch (error) {
-    if (process.env.GITHUB_ACTIONS !== "true" || !(previous || staged)) throw error;
-    feed = previous && (!staged || previous.scannedAt >= staged.scannedAt) ? previous : staged;
-    console.warn("::warning::GitHub scan could not finish. Keeping the latest available snapshot.");
+    if (process.env.GITHUB_ACTIONS !== "true") throw error;
+    // The previously published index can predate the curation policy in this checkout.
+    [feed] = [previous, staged].filter((snapshot) => snapshot?.repositories.every((repo) => {
+      const key = repo.name.toLowerCase();
+      return !curation.excluded.has(key) && (curation.categoryOf.get(key) ?? repo.category) === repo.category;
+    })).sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
+    if (!feed) throw error;
+    console.warn("::warning::GitHub scan could not finish. Keeping the latest snapshot compatible with repository curation.");
   }
   await save(feed);
   console.log("Scanned " + feed.coverage.scanned + " of " + feed.repositories.length + " public repositories. Snapshot contains " + feed.events.length + " events.");
