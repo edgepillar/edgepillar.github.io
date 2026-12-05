@@ -1,11 +1,12 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
   COMMIT_HASH, L2_PROJECT_ACCOUNTS, MAX_EVENTS, MAX_REPOSITORIES, REPOSITORY_CATEGORIES, REPOSITORY_NAME, WINDOW_DAYS,
-  parseFeed, parseRepositoryRelease, repositoryCategory, safeHeadline,
+  VOLUME_DAYS, buildVolumeHistory, parseFeed, parseRepositoryRelease, repositoryCategory, safeHeadline,
 } from "../dev/feed-model.mjs";
+import { ApiError, boundedJson, createGitHubClient } from "./feed-github.mjs";
+import { readEventPages, saveEventPages, scanEventPages, scanIsDue } from "./feed-event-pages.mjs";
 
-const API = "https://api.github.com";
 const LIVE_FEED = "https://edgepillar.com/dev/feed.json";
 const ECOSYSTEM_ACCOUNTS = [...L2_PROJECT_ACCOUNTS, "zenon-network", "sol-znn", "ZenonOrg", "zenonhub-io", "hypercore-one", "zenon-tools", "Cano-Wallet", "zenon-red"];
 const L2_PROJECT_OWNERS = new Set(L2_PROJECT_ACCOUNTS.map((login) => login.toLowerCase()));
@@ -19,66 +20,8 @@ const SEARCHES = [
   '"Zenon Network" in:description,readme', "go-zenon in:name", "znn in:name",
   "syrius in:name", "zenon in:name",
 ];
-const SCAN_LIMIT = 450;
-const MAX_API_BYTES = 8 * 1024 * 1024;
-const checkedAt = Date.now();
-const since = checkedAt - WINDOW_DAYS * 86400000;
 const output = resolve(process.argv[2] || "dev/feed.json");
-const headers = {
-  Accept: "application/vnd.github+json",
-  "X-GitHub-Api-Version": "2022-11-28",
-  "User-Agent": "edgepillar-zenon-activity",
-  ...(process.env.GH_TOKEN ? { Authorization: "Bearer " + process.env.GH_TOKEN } : {}),
-};
-
-class ApiError extends Error {
-  constructor(status, rateLimited = false) {
-    super("GitHub API returned HTTP " + status + ".");
-    this.rateLimited = rateLimited;
-  }
-}
-
-async function boundedJson(response, limit) {
-  if (!response.body || Number(response.headers.get("content-length")) > limit) {
-    await response.body?.cancel();
-    throw new Error("Response exceeds the feed reader limit.");
-  }
-  const decoder = new TextDecoder();
-  const reader = response.body.getReader();
-  const chunks = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) throw new Error("Response exceeds the feed reader limit.");
-      chunks.push(decoder.decode(value, { stream: true }));
-    }
-    return JSON.parse(chunks.join("") + decoder.decode());
-  } finally {
-    await reader.cancel();
-  }
-}
-
-let rateLimited = false;
-async function github(path, query) {
-  if (rateLimited) throw new ApiError(429, true);
-  const options = { headers, redirect: "error", signal: AbortSignal.timeout(12000) };
-  if (query) {
-    options.method = "POST";
-    options.headers = { ...headers, "Content-Type": "application/json" };
-    options.body = JSON.stringify({ query });
-  }
-  const response = await fetch(API + path, options);
-  if (!response.ok) {
-    rateLimited ||= response.status === 429 || Boolean(response.headers.get("retry-after"))
-      || response.headers.get("x-ratelimit-remaining") === "0";
-    await response.body?.cancel();
-    throw new ApiError(response.status, rateLimited);
-  }
-  return { data: await boundedJson(response, MAX_API_BYTES), next: /rel="next"/.test(response.headers.get("link") || "") };
-}
+const cachePath = process.env.ZENON_EVENT_CACHE;
 
 function hasMetadataMatch(item, fromCommunity) {
   const name = item.full_name.split("/")[1].toLowerCase();
@@ -119,7 +62,7 @@ async function loadCuration() {
   return { excluded, curated: data.include, categoryOf };
 }
 
-async function addCuratedRepositories(curated, candidates, add) {
+async function addCuratedRepositories(curated, candidates, add, github) {
   const pending = [];
   for (const name of curated) {
     const candidate = candidates.get(name.toLowerCase());
@@ -141,10 +84,6 @@ async function addCuratedRepositories(curated, candidates, add) {
     });
     try {
       const { data } = await github("/graphql", "query{" + fields.join(" ") + "}");
-      if (data?.errors?.some((error) => error.type === "RATE_LIMITED" || /rate limit/i.test(error.message))) {
-        rateLimited = true;
-        throw new ApiError(429, true);
-      }
       if (!data?.data || typeof data.data !== "object") throw new Error("Invalid curated repository response.");
       for (const [index, name] of batch.entries()) {
         const repo = data.data["r" + index];
@@ -177,7 +116,7 @@ async function addCuratedRepositories(curated, candidates, add) {
   return limitedSourceNames;
 }
 
-async function discover({ excluded, curated, categoryOf }) {
+async function discover({ excluded, curated, categoryOf }, github) {
   const candidates = new Map();
   const limitedSourceNames = [];
   function add(item, ecosystem, community, search, fromCuration = false) {
@@ -234,7 +173,7 @@ async function discover({ excluded, curated, categoryOf }) {
     }
   }
 
-  limitedSourceNames.push(...await addCuratedRepositories(curated, candidates, add));
+  limitedSourceNames.push(...await addCuratedRepositories(curated, candidates, add, github));
 
   const repositories = [];
   for (const [key, { item, ecosystem, metadata, curated: listed, searches }] of candidates) {
@@ -265,10 +204,10 @@ async function discover({ excluded, curated, categoryOf }) {
   return { repositories: indexed, limitedSourceNames };
 }
 
-function normalizeEvent(item, repo) {
+function normalizeEvent(item, repo, since) {
   const at = Date.parse(item?.created_at);
   if (item?.public !== true || item.repo?.id !== repo.id || !/^\d{1,24}$/.test(item.id)
-    || !Number.isFinite(at) || at < since || at > checkedAt) return;
+    || !Number.isFinite(at) || at < since) return;
   const event = { id: String(item.id), repo: repo.name, at: new Date(at).toISOString() };
   const payload = item.payload || {};
   if (item.type === "PushEvent" && /^refs\/heads\//.test(payload.ref)) {
@@ -295,7 +234,7 @@ function headlineKey(event) {
   return [event.repo.toLowerCase(), event.kind, event.sha || event.number].join(":");
 }
 
-async function enrichHeadlines(events, saved) {
+async function enrichHeadlines(events, saved, { github, throttled }) {
   const headlines = new Map();
   const savedEvents = new Map();
   for (const snapshot of saved) {
@@ -317,7 +256,7 @@ async function enrichHeadlines(events, saved) {
   const todo = [...pending.values()];
   const deadline = Date.now() + 65000;
   const batchSize = 32;
-  for (let start = 0; start < todo.length && Date.now() < deadline && !rateLimited; start += batchSize) {
+  for (let start = 0; start < todo.length && Date.now() < deadline && !throttled(); start += batchSize) {
     const group = new Map();
     for (const [index, event] of todo.slice(start, start + batchSize).entries()) {
       if (!group.has(event.repo)) group.set(event.repo, []);
@@ -353,25 +292,16 @@ async function enrichHeadlines(events, saved) {
 
   // Preserve the scheduled REST budget if a public GraphQL object is unavailable.
   for (const event of todo.filter((item) => !headlines.has(headlineKey(item))).slice(0, 16)) {
-    if (rateLimited || Date.now() >= deadline) break;
+    if (throttled() || Date.now() >= deadline) break;
     const path = event.sha ? "/commits/" + event.sha
       : (event.kind === "pull" ? "/pulls/" : "/issues/") + event.number;
     try {
-      const response = await fetch(API + "/repos/" + event.repo + path, {
-        headers: { Accept: headers.Accept, "X-GitHub-Api-Version": headers["X-GitHub-Api-Version"] },
-        redirect: "error",
-        signal: AbortSignal.timeout(6000),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        if (response.status === 403 || response.status === 429) break;
-        continue;
-      }
-      const data = await boundedJson(response, MAX_API_BYTES);
+      const { data } = await github("/repos/" + event.repo + path);
       if (event.sha ? data.sha !== event.sha : data.number !== event.number) continue;
       headlines.set(headlineKey(event), safeHeadline(event.sha ? data.commit?.message : data.title));
-    } catch {
+    } catch (error) {
       // Keep the event and its GitHub link when no headline can be read.
+      if (error.rateLimited) break;
     }
   }
   return events.map((event) => {
@@ -382,7 +312,7 @@ async function enrichHeadlines(events, saved) {
   });
 }
 
-async function loadLatestReleases(repositories, saved) {
+async function loadLatestReleases(repositories, saved, { github, throttled }) {
   const [previous] = saved.filter(Boolean).sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
   const cached = new Map(previous?.repositories.map((repo) => [repo.name.toLowerCase(), repo.release]));
   const releases = new Map();
@@ -393,7 +323,7 @@ async function loadLatestReleases(repositories, saved) {
   let checked = 0;
   const batchSize = 24;
   const deadline = Date.now() + 90000;
-  for (let start = 0; start < repositories.length && Date.now() < deadline && !rateLimited; start += batchSize) {
+  for (let start = 0; start < repositories.length && Date.now() < deadline && !throttled(); start += batchSize) {
     const batch = repositories.slice(start, start + batchSize);
     const fields = batch.map(({ name }, index) => {
       const [owner, repository] = name.split("/").map((part) => JSON.stringify(part));
@@ -424,60 +354,55 @@ async function loadLatestReleases(repositories, saved) {
         });
         if (safe) releases.set(name, safe);
       }
-    } catch {
+    } catch (error) {
       // Keep the last known release for a batch whose lookup could not finish.
+      if (error.rateLimited) break;
     }
   }
   console.log("Checked release metadata for " + checked + " of " + repositories.length + " indexed repositories.");
   return releases;
 }
 
-async function collect(saved, curation) {
-  const { repositories, limitedSourceNames } = await discover(curation);
-  const pending = repositories.slice(0, SCAN_LIMIT);
-  const events = new Map();
-  let cursor = 0;
-  let scanned = 0;
-  const sampledRepositoryNames = [];
-  async function worker() {
-    while (cursor < pending.length && !rateLimited) {
-      const repo = pending[cursor++];
-      try {
-        const { data, next } = await github("/repos/" + repo.name + "/events?per_page=100");
-        if (!Array.isArray(data)) throw new Error("Invalid GitHub event page.");
-        for (const item of data) {
-          const event = normalizeEvent(item, repo);
-          if (event) events.set(event.id, event);
-        }
-        if (next && data.every((item) => Date.parse(item.created_at) >= since)) sampledRepositoryNames.push(repo.name);
-        scanned += 1;
-      } catch (error) {
-        if (error.rateLimited) break;
-      }
-    }
+async function setOutput(name, value) {
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, name + "=" + value + "\n");
+}
+
+async function collect(saved, curation, checkedAt) {
+  const client = await createGitHubClient(process.env.GH_TOKEN);
+  const { repositories, limitedSourceNames } = await discover(curation, client.github);
+  const cached = await readEventPages(cachePath);
+  const since = checkedAt - VOLUME_DAYS * 86400000;
+  const { pages, events, sampledRepositoryNames, scanned, revalidated, interrupted } = await scanEventPages(
+    repositories, cached, client.github, (item, repo) => normalizeEvent(item, repo, since), checkedAt,
+  );
+  if (await saveEventPages(cachePath, pages)) await setOutput("cache_updated", "true");
+  console.log("Event coverage: " + scanned + "/" + repositories.length + ", including " + revalidated + " ETag revalidations.");
+  console.log("REST core budget used or reserved: " + client.coreSpent() + "; available: " + client.coreRemaining() + ".");
+  if (interrupted || scanned < Math.ceil(repositories.length * 0.98)) {
+    throw new Error("GitHub activity scan was interrupted.");
   }
-  await Promise.all(Array.from({ length: 5 }, worker));
-  if (rateLimited || scanned < pending.length * 0.8) throw new Error("GitHub activity scan was interrupted.");
-  const recent = [...events.values()]
+  const records = [...events.values()];
+  const recent = records.filter(({ at }) => Date.parse(at) >= checkedAt - WINDOW_DAYS * 86400000)
     .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)).slice(0, MAX_EVENTS);
-  const headlines = await enrichHeadlines(recent, saved);
-  const releases = await loadLatestReleases(repositories, saved);
+  const headlines = await enrichHeadlines(recent, saved, client);
+  const releases = await loadLatestReleases(repositories, saved, client);
+  const index = repositories.map(({ name, source, category, fork, archived, description, language, stars, pushedAt }) => ({
+    name, source, category, fork, archived, description, language, stars, pushedAt, release: releases.get(name),
+  })).sort((a, b) => a.name.localeCompare(b.name, "en"));
   return parseFeed({
     version: 1,
     scannedAt: new Date(checkedAt).toISOString(),
     coverage: {
-      attempted: pending.length,
+      attempted: repositories.length,
       scanned,
       limitedSources: limitedSourceNames.length,
       sampledRepositories: sampledRepositoryNames.length,
       limitedSourceNames,
       sampledRepositoryNames: sampledRepositoryNames.sort((a, b) => a.localeCompare(b, "en")),
     },
-    repositories: repositories.map(({ name, source, category, fork, archived, description, language, stars, pushedAt }) => ({
-      name, source, category, fork, archived, description, language, stars, pushedAt, release: releases.get(name),
-    }))
-      .sort((a, b) => a.name.localeCompare(b.name, "en")),
+    repositories: index,
     events: headlines,
+    volume: buildVolumeHistory(records, index, checkedAt),
   });
 }
 
@@ -490,6 +415,9 @@ async function save(feed) {
 
 async function main() {
   if (!process.env.GH_TOKEN) throw new Error("Set GH_TOKEN for the public GitHub scan.");
+  const checkedAt = Date.now();
+  const onActions = process.env.GITHUB_ACTIONS === "true";
+  const scheduled = process.env.GITHUB_EVENT_NAME === "schedule";
   const curation = await loadCuration();
   let previous;
   let staged;
@@ -498,35 +426,42 @@ async function main() {
   } catch {
     // A local refresh can bootstrap an empty checkout.
   }
-  if (process.env.GITHUB_ACTIONS === "true") {
+  if (onActions) {
     try {
       const response = await fetch(LIVE_FEED + "?previous=" + checkedAt, { redirect: "error", signal: AbortSignal.timeout(8000) });
-      if (response.ok) previous = parseFeed(await boundedJson(response, 2 * 1024 * 1024));
+      if (response.ok) previous = parseFeed(await boundedJson(response));
       else await response.body?.cancel();
     } catch {
       // The staged seed remains available if no previous publication can be read.
     }
   }
-  let feed;
-  try {
-    feed = await collect([staged, previous], curation);
-  } catch (error) {
-    if (process.env.GITHUB_ACTIONS !== "true") throw error;
-    // The previously published index can predate the curation policy in this checkout.
-    [feed] = [previous, staged].filter((snapshot) => snapshot?.repositories.every((repo) => {
-      const key = repo.name.toLowerCase();
-      return !curation.excluded.has(key) && (curation.categoryOf.get(key) ?? repo.category) === repo.category;
-    })).sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
-    if (!feed) throw error;
-    console.warn("::warning::GitHub scan could not finish. Keeping the latest snapshot compatible with repository curation.");
+  const [fallback] = [previous, staged].filter((snapshot) => snapshot?.repositories.every((repo) => {
+    const key = repo.name.toLowerCase();
+    return !curation.excluded.has(key) && (curation.categoryOf.get(key) ?? repo.category) === repo.category;
+  })).sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
+  let feed = fallback;
+  if (!onActions || previous !== fallback || scanIsDue(previous, checkedAt)
+    || process.env.GITHUB_EVENT_NAME === "workflow_dispatch") {
+    try {
+      feed = await collect([staged, previous], curation, checkedAt);
+    } catch (error) {
+      if (!onActions || !fallback) throw error;
+      if (error instanceof ApiError) console.warn(error.message);
+      console.warn("::warning::GitHub scan could not finish. Keeping the latest snapshot compatible with repository curation.");
+      if (scheduled) return;
+    }
+  } else {
+    console.log("The published feed is still within its refresh interval.");
+    if (scheduled) return;
   }
   await save(feed);
+  await setOutput("publish", "true");
   console.log("Scanned " + feed.coverage.scanned + " of " + feed.repositories.length + " public repositories. Snapshot contains " + feed.events.length + " events.");
   console.log("Available public headlines: " + feed.events.filter((event) => event.headline).length + ".");
   console.log("Available release tags for indexed repositories: " + feed.repositories.filter((repo) => repo.release).length + ".");
 }
 
-main().catch((error) => {
+await main().catch((error) => {
   console.error(error instanceof ApiError ? error.message : "Zenon activity refresh failed. No snapshot was replaced.");
   process.exitCode = 1;
 });

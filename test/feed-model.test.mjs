@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline } from "../dev/feed-model.mjs";
+import { activityAutoLoadLimit, buildVolumeHistory, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline } from "../dev/feed-model.mjs";
 
 const at = "2026-12-05T18:00:00.000Z";
 const scope = "owner/wallet";
@@ -41,6 +41,15 @@ test("the current seed and a legacy snapshot remain valid", () => {
   assert.equal(eventUrl(parseFeed(legacy).events[0]), "https://github.com/owner/wallet/pull/7");
 });
 
+test("the dashboard accepts 1,500 activity entries", () => {
+  const input = snapshot();
+  const [entry] = input.events;
+  input.events = Array.from({ length: 1500 }, (_, index) => ({ ...entry, id: String(index + 1) }));
+  assert.equal(parseFeed(input).events.length, 1500);
+  input.events.push({ ...entry, id: "1501" });
+  assert.throws(() => parseFeed(input), /Invalid activity snapshot/);
+});
+
 test("coverage names are optional and constrained to valid names and reported counts", () => {
   const input = snapshot();
   input.coverage.limitedSourceNames = ["GitHub search: topic:zenon"];
@@ -63,25 +72,49 @@ test("malformed repository paths and event fields are rejected", () => {
   assert.throws(() => parseFeed(input), /Invalid repository/);
 });
 
-test("chart groups only filtered events in the seven-day window", () => {
+test("volume counts keep the activity filters and support 7, 14, and 30 days", () => {
   const repositories = new Map([[scope, { category: "wallets" }], ["owner/wallet-cli", { category: "wallets" }], ["owner/node", { category: "core" }]]);
   const records = [
     { repo: scope, at, kind: "release" },
     { repo: scope, at: "2026-12-05T12:00:00.000Z", kind: "release" },
     { repo: scope, at: "2026-11-28T18:00:00.000Z", kind: "release" },
     { repo: scope, at: "2026-11-28T17:59:59.999Z", kind: "release" },
+    { repo: scope, at: "2026-11-06T18:00:00.000Z", kind: "release" },
+    { repo: scope, at: "2026-11-05T17:59:59.999Z", kind: "release" },
     { repo: scope, at, kind: "push" },
     { repo: "owner/wallet-cli", at, kind: "release" },
     { repo: "owner/node", at, kind: "release" },
   ];
   const controls = { category: "wallets", type: "release", query: "  OWNER/Wallet " };
   const matches = filterActivity(records, repositories, controls);
-  assert.equal(matches.length, 4);
-  const volumes = eventVolume(matches, at);
+  assert.equal(matches.length, 6);
+  const index = [...repositories.keys()].map((name) => ({ name }));
+  const history = buildVolumeHistory(records, index, Date.parse(at));
+  const feed = { scannedAt: at, events: [], repositories: index, volume: history };
+  const volumes = eventVolume(feed, repositories, controls);
   assert.equal(volumes.length, 28);
   assert.equal(volumes[0].total, 1);
   assert.deepEqual(volumes.at(-1).kinds, { push: 0, pull: 0, issue: 0, release: 2 });
-  assert.equal(eventVolume(filterActivity(records, repositories, { ...controls, query: "missing" }), at).every(({ total }) => total === 0), true);
+  const total = (series) => series.reduce((sum, entry) => sum + entry.total, 0);
+  const twoWeeks = eventVolume(feed, repositories, controls, 14);
+  const month = eventVolume(feed, repositories, controls, 30);
+  assert.equal(twoWeeks.length, 14);
+  assert.equal(month.length, 30);
+  assert.equal(total(volumes), 3);
+  assert.equal(total(twoWeeks), 4);
+  assert.equal(total(month), 5);
+  assert.equal(total(eventVolume(feed, repositories, { ...controls, query: "missing" })), 0);
+  assert.deepEqual(eventVolume({ ...feed, volume: undefined, events: records }, repositories, controls), volumes);
+});
+
+test("volume buckets validate repository indexes, time slots, and sample counts", () => {
+  const feed = snapshot();
+  const row = [0, 119, 0, 1, 0, 0];
+  feed.volume = [row];
+  assert.deepEqual(parseFeed(feed).volume, [row]);
+  for (const invalid of [[row, row], [[1, 119, 0, 1, 0, 0]], [[0, 120, 0, 1, 0, 0]], [[0, 119, 0, 101, 0, 0]]]) {
+    assert.throws(() => parseFeed({ ...feed, volume: invalid }), /Invalid event volume/);
+  }
 });
 
 test("automatic pagination is independent per list and resets only on changed filters", () => {

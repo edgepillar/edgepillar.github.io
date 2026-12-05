@@ -1,7 +1,7 @@
 import {
-  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, VOLUME_BUCKET_MS,
+  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, VOLUME_RANGES,
   activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
-} from "./feed-model.mjs?v=2be53eb28a27";
+} from "./feed-model.mjs?v=a5053ee4bad1";
 import { appendFormattedRepoName, fetchSnapshot, formatScanTime } from "./view-helpers.mjs?v=9024164e4861";
 import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
 
@@ -29,6 +29,7 @@ const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
 const activeMore = byId("active-more");
 const chart = byId("chart");
+const chartWindow = byId("chart-window");
 const timeZone = byId("time-zone");
 const toggleRefresh = byId("toggle-refresh");
 const filterSections = {
@@ -605,26 +606,31 @@ function appendEvents(moveFocus = false) {
 
 function renderChart() {
   const detail = byId("chart-detail");
+  const historyOption = chartWindow.options[2];
+  historyOption.disabled = !current.volume;
+  if (historyOption.disabled && chartWindow.value === historyOption.value) chartWindow.value = "14";
+  const days = Number(chartWindow.value);
+  const range = VOLUME_RANGES[days];
   const end = Date.parse(current.scannedAt);
-  const series = eventVolume(matches, current.scannedAt);
+  const series = eventVolume(current, repositories, { query: search.value, category, type: filter }, days);
   const total = series.reduce((sum, slot) => sum + slot.total, 0);
   const peak = Math.max(...series.map((slot) => slot.total));
   const filtered = Boolean(search.value.trim()) || category !== "all" || filter !== "all";
   const eventCount = (value) => count.format(value) + (value === 1 ? " event" : " events");
-  const summary = filtered ? " with the current filters" : "";
-  byId("chart-summary").textContent = eventCount(total) + " in the last seven days" + summary
-    + ". Peak six-hour interval: " + eventCount(peak) + ".";
+  const windowLabel = " in the last " + days + " days" + (filtered ? " with the current filters" : "");
+  byId("chart-summary").textContent = eventCount(total) + windowLabel
+    + ". Peak " + range.interval + " interval: " + eventCount(peak) + ".";
   chart.hidden = !total;
   byId("chart-dates").hidden = !total;
   if (!total) {
     chart.replaceChildren();
-    detail.textContent = filtered ? "No events match these filters in the last seven days." : "No events in the last seven days.";
+    detail.textContent = eventCount(0) + windowLabel + ".";
     return;
   }
 
   const date = dates[timeZone.value];
   const svg = "http://www.w3.org/2000/svg";
-  detail.textContent = eventCount(total) + " in the last seven days" + summary + ".";
+  detail.textContent = eventCount(total) + windowLabel + ".";
   chart.replaceChildren(...series.map((slot) => {
     const bar = node("button", undefined, "bar");
     bar.type = "button";
@@ -648,7 +654,7 @@ function renderChart() {
       graphic.append(segment);
     }
     bar.append(graphic);
-    const interval = date.format(slot.start) + " – " + date.format(slot.start + VOLUME_BUCKET_MS);
+    const interval = date.format(slot.start) + " – " + date.format(slot.start + range.bucketMs);
     const breakdown = Object.entries(slot.kinds).map(([kind, value]) => kinds[kind] + " " + count.format(value)).join(" · ");
     const show = () => {
       const message = interval + ": " + eventCount(slot.total) + " · " + breakdown;
@@ -877,6 +883,7 @@ for (const button of typeButtons) {
 }
 categorySelect.addEventListener("change", () => selectActivityFilters(categorySelect.value, filter));
 typeSelect.addEventListener("change", () => selectActivityFilters(category, typeSelect.value));
+chartWindow.addEventListener("change", () => { if (current) renderChart(); });
 search.addEventListener("input", () => applyActivityFilters(false));
 activeMore.addEventListener("click", () => {
   expandedActive = !expandedActive;

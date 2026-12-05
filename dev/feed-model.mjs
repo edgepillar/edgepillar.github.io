@@ -1,12 +1,21 @@
 export const SCAN_MINUTES = 30;
 export const WINDOW_DAYS = 14;
 export const MAX_REPOSITORIES = 1000;
-export const MAX_EVENTS = 720;
+export const MAX_EVENTS = 1500;
 export const EVENT_LABELS = Object.freeze({
   push: { pushed: "Changes pushed" },
   pull: { opened: "Pull request opened", reopened: "Pull request reopened", merged: "Pull request merged", closed: "Pull request closed" },
   issue: { opened: "Issue opened", reopened: "Issue reopened", closed: "Issue closed" },
   release: { published: "Release published" },
+});
+const DAY_MS = 86400000;
+const VOLUME_BUCKET_MS = DAY_MS / 4;
+export const VOLUME_DAYS = 30;
+const VOLUME_KINDS = Object.keys(EVENT_LABELS);
+export const VOLUME_RANGES = Object.freeze({
+  7: { bucketMs: VOLUME_BUCKET_MS, interval: "six-hour" },
+  14: { bucketMs: DAY_MS, interval: "daily" },
+  30: { bucketMs: DAY_MS, interval: "daily" },
 });
 
 export const REPOSITORY_CATEGORIES = Object.freeze({
@@ -161,33 +170,77 @@ export function parseFeed(feed) {
     coverage.sampledRepositoryNames = coverageNames(feed.coverage.sampledRepositoryNames, sampledRepositories,
       (name) => typeof name === "string" && names.has(name.toLowerCase()));
   }
-  return { version: 1, scannedAt: feed.scannedAt, coverage, repositories, events };
+  const snapshot = { version: 1, scannedAt: feed.scannedAt, coverage, repositories, events };
+  if (feed.volume !== undefined) {
+    if (!Array.isArray(feed.volume) || feed.volume.length > repositories.length * 100) {
+      throw new Error("Invalid event volume in snapshot.");
+    }
+    const slots = new Set();
+    const totals = new Array(repositories.length).fill(0);
+    for (const row of feed.volume) {
+      if (!Array.isArray(row) || row.length !== 6 || !row.every(isCount)
+        || row[0] >= repositories.length || row[1] >= VOLUME_DAYS * 4) {
+        throw new Error("Invalid event volume bucket.");
+      }
+      const [repo, slot, ...counts] = row;
+      const key = repo * VOLUME_DAYS * 4 + slot;
+      const total = counts.reduce((sum, value) => sum + value, 0);
+      totals[repo] += total;
+      if (!total || totals[repo] > 100 || slots.has(key)) throw new Error("Invalid event volume bucket.");
+      slots.add(key);
+    }
+    snapshot.volume = feed.volume;
+  }
+  return snapshot;
 }
 
-export function filterActivity(events, repositories, { category, type, query }) {
+function repositoryFilter(repositories, { category, query }) {
   const search = query.trim().toLowerCase();
   const exact = repositories.has(search);
-  return events.filter((event) => {
-    const name = event.repo.toLowerCase();
-    return (category === "all" || repositories.get(name)?.category === category)
-      && (type === "all" || event.kind === type) && (exact ? name === search : name.includes(search));
-  });
+  return (name) => (category === "all" || repositories.get(name)?.category === category)
+    && (exact ? name === search : name.includes(search));
 }
 
-export const VOLUME_BUCKET_MS = 6 * 3600000;
+export function filterActivity(events, repositories, filters) {
+  const includes = repositoryFilter(repositories, filters);
+  return events.filter((event) => includes(event.repo.toLowerCase()) && (filters.type === "all" || event.kind === filters.type));
+}
 
-export function eventVolume(events, scannedAt) {
-  const end = Date.parse(scannedAt);
-  const start = end - 28 * VOLUME_BUCKET_MS;
-  const series = Array.from({ length: 28 }, (_, index) => ({
-    start: start + index * VOLUME_BUCKET_MS, total: 0, kinds: { push: 0, pull: 0, issue: 0, release: 0 },
-  }));
+export function buildVolumeHistory(events, repositories, end) {
+  const start = end - VOLUME_DAYS * DAY_MS;
+  const buckets = new Map();
+  const indexes = new Map(repositories.map(({ name }, index) => [name.toLowerCase(), index]));
   for (const event of events) {
     const at = Date.parse(event.at);
     if (at < start || at > end) continue;
-    const index = Math.min(series.length - 1, Math.floor((at - start) / VOLUME_BUCKET_MS));
-    series[index].kinds[event.kind] += 1;
-    series[index].total += 1;
+    const repo = indexes.get(event.repo.toLowerCase());
+    const slot = Math.min(VOLUME_DAYS * 4 - 1, Math.floor((at - start) / VOLUME_BUCKET_MS));
+    const key = repo * VOLUME_DAYS * 4 + slot;
+    const row = buckets.get(key) ?? [repo, slot, 0, 0, 0, 0];
+    row[2 + VOLUME_KINDS.indexOf(event.kind)] += 1;
+    buckets.set(key, row);
+  }
+  return [...buckets.entries()].sort(([a], [b]) => a - b).map(([, row]) => row);
+}
+
+export function eventVolume(feed, repositories, filters, days = 7) {
+  const { bucketMs } = VOLUME_RANGES[days];
+  const end = Date.parse(feed.scannedAt);
+  const start = end - days * DAY_MS;
+  const series = Array.from({ length: days * DAY_MS / bucketMs }, (_, index) => ({
+    start: start + index * bucketMs, total: 0, kinds: { push: 0, pull: 0, issue: 0, release: 0 },
+  }));
+  const includes = repositoryFilter(repositories, filters);
+  const firstSlot = (VOLUME_DAYS - days) * 4;
+  const history = feed.volume ?? buildVolumeHistory(feed.events, feed.repositories, end);
+  for (const [repo, slot, ...counts] of history) {
+    if (slot < firstSlot || !includes(feed.repositories[repo].name.toLowerCase())) continue;
+    const bucket = series[Math.floor((slot - firstSlot) * VOLUME_BUCKET_MS / bucketMs)];
+    for (const [index, kind] of VOLUME_KINDS.entries()) {
+      if (filters.type !== "all" && kind !== filters.type) continue;
+      bucket.kinds[kind] += counts[index];
+      bucket.total += counts[index];
+    }
   }
   return series;
 }
