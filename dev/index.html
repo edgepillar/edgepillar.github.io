@@ -8,18 +8,54 @@
     <meta name="description" content="Follow public GitHub activity across the Zenon Network ecosystem.">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
+    <link rel="canonical" href="https://edgepillar.com/dev/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="edgepillar">
+    <meta property="og:url" content="https://edgepillar.com/dev/">
+    <meta property="og:title" content="Momentum Falls · Zenon open-source activity">
+    <meta property="og:description" content="Follow public GitHub pushes, pull requests, issues, and releases across the Zenon ecosystem.">
+    <meta property="og:image" content="https://edgepillar.com/assets/momentum-falls.png">
+    <meta property="og:image:alt" content="Momentum Falls · Zenon open-source activity">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Momentum Falls · Zenon open-source activity">
+    <meta name="twitter:description" content="Follow public GitHub pushes, pull requests, issues, and releases across the Zenon ecosystem.">
+    <meta name="twitter:image" content="https://edgepillar.com/assets/momentum-falls.png">
+    <meta name="twitter:image:alt" content="Momentum Falls · Zenon open-source activity">
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=2299dbf8f054">
-    <script src="./app.mjs?v=d1bfa77fde6b" type="module"></script>
+    <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": "Momentum Falls",
+        "url": "https://edgepillar.com/dev/",
+        "description": "Public GitHub pushes, pull requests, issues, and releases across the Zenon ecosystem.",
+        "inLanguage": "en",
+        "mainEntity": {
+          "@type": "Dataset",
+          "name": "Zenon GitHub activity snapshot",
+          "description": "An index of public Zenon repositories and sampled GitHub events from the last 14 days.",
+          "distribution": {
+            "@type": "DataDownload",
+            "encodingFormat": "application/json",
+            "contentUrl": "https://edgepillar.com/dev/feed.json"
+          }
+        }
+      }
+    </script>
+    <link rel="stylesheet" href="./styles.css?v=6553f88df7fe">
+    <script src="./app.mjs?v=59395faebddc" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
     <header class="mast">
       <div class="shell mast-inner">
-        <a class="home" href="../"><img src="../assets/wordmark.svg" alt="edgepillar home" width="118" height="14"></a>
-        <span class="route">/ dev</span>
-        <a class="activity-link" href="#activity">Activity</a>
-        <a class="scope-link" href="#coverage">Coverage</a>
+        <div class="brand"><a class="home" href="../"><img src="../assets/wordmark.svg" alt="edgepillar home" width="118" height="14"></a><span class="route">/ dev</span></div>
+        <nav class="primary-nav" aria-label="Primary">
+          <a href="#activity" aria-current="location">Activity</a>
+          <a href="#catalog">Repo Index</a>
+          <a href="#coverage">Coverage</a>
+        </nav>
       </div>
     </header>
     <main class="shell">
@@ -32,10 +68,15 @@
         <div><dt>Indexed repositories</dt><dd id="repo-count">—</dd></div>
         <div><dt>Active in snapshot</dt><dd id="active-count">—</dd></div>
         <div><dt>Events · 14 days</dt><dd id="event-count">—</dd></div>
-        <div><dt>Last GitHub scan · UTC</dt><dd><time id="scan-time">—</time></dd></div>
+        <div><dt id="scan-time-label">Last GitHub scan · UTC</dt><dd><time id="scan-time">—</time></dd></div>
       </dl>
       <section id="activity" class="activity" aria-labelledby="activity-heading" tabindex="-1">
-        <p class="scan-state"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
+        <div class="feed-options">
+          <p class="scan-state" role="status" aria-live="polite"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
+          <button type="button" id="toggle-refresh" aria-label="Auto-refresh" aria-pressed="true">Auto-refresh on</button>
+          <label for="time-zone" class="sr-only">Display time zone</label>
+          <select id="time-zone"><option value="utc">UTC</option><option value="local">Local</option></select>
+        </div>
         <div class="activity-filters sticky-controls" id="activity-filters">
           <div id="category-filters" class="types categories" role="group" aria-label="Repository category"></div>
           <div class="types event-types" role="group" aria-label="Event type">
@@ -46,11 +87,10 @@
             <button type="button" data-filter="release" aria-pressed="false">Releases</button>
           </div>
           <div class="toolbar-search">
-            <label class="search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
+            <div class="search"><label for="search" class="sr-only">Filter by repository</label><input type="search" id="search" placeholder="Filter by repository" maxlength="140" autocomplete="off"></div>
             <div class="toolbar-actions">
               <button class="toolbar-action" id="clear-activity-filters" type="button" aria-controls="events active-repos" disabled>Clear Filters</button>
               <button class="toolbar-action copy-link" id="copy-activity-link" type="button" data-copy-section="activity" disabled>Copy Link</button>
-              <a class="toolbar-action" href="#catalog">Repo Index</a>
               <div class="shared-filter-actions" id="activity-shared-filter-actions" hidden>
                 <button class="shared-filters-trigger" id="activity-shared-filters-trigger" type="button" aria-expanded="false" aria-controls="activity-shared-filters-help" aria-describedby="activity-shared-filters-help"><span class="shared-filters-label">Shared Filters</span></button>
                 <p class="shared-filters-help" id="activity-shared-filters-help" hidden>Shared filters are temporary. <strong>Use Saved Filters</strong> restores your saved choices. <strong>Save These Filters</strong> saves this section's choices and is enabled only if they differ from your saved ones. <strong>Clear Filters</strong> clears only temporary choices and preserves your saved preferences.</p>
@@ -84,12 +124,14 @@
               <h2 id="active-heading">Active repositories</h2>
               <span id="active-status"></span>
             </div>
+            <button type="button" class="active-more" id="active-more" aria-controls="active-repos" aria-expanded="false" hidden>Show all active</button>
             <ul class="active-repos" id="active-repos"></ul>
             <a class="index-link" href="#catalog">Browse repository index</a>
             <figure class="activity-chart">
-              <figcaption><span>Event volume</span><span class="chart-window">Last 7 days</span></figcaption>
+              <figcaption><span id="chart-heading">Event volume</span><span class="chart-window">Last 7 days</span></figcaption>
               <p id="chart-summary" class="sr-only">Loading event counts.</p>
-              <div class="chart" id="chart" aria-hidden="true"></div>
+              <div class="chart" id="chart" role="group" aria-labelledby="chart-heading" aria-describedby="chart-summary"></div>
+              <p class="chart-detail" id="chart-detail" role="status" aria-live="polite"></p>
               <div class="chart-dates" id="chart-dates" aria-hidden="true"><span>7 days ago</span><span>Snapshot time</span></div>
               <ul class="legend" aria-label="Chart colors">
                 <li data-kind="push">Push</li>
@@ -101,18 +143,22 @@
           </aside>
         </div>
       </section>
-      <section id="coverage" class="coverage" aria-labelledby="coverage-heading">
+      <section id="coverage" class="coverage" aria-labelledby="coverage-heading" tabindex="-1">
         <h2 id="coverage-heading">What this feed covers</h2>
         <p id="coverage-status">Repository coverage loads with the snapshot.</p>
         <p>Discovery combines a curated repository list, public ecosystem accounts, and GitHub searches for Zenon project names, topics, and descriptions. Repositories that are private, unindexed, or hard to identify may be absent.</p>
-        <p>All public repositories from <a href="https://github.com/Zeno-L2" rel="noreferrer">Zeno L2</a> and <a href="https://github.com/Zenoglyphs-VM" rel="noreferrer">Zenoglyphs VM</a> are indexed. Extension-chain projects are grouped under L2 &amp; Extension Chains.</p>
+        <p>All public repositories from <a href="https://github.com/Zeno-L2" target="_blank" rel="noopener noreferrer">Zeno L2<span class="sr-only"> (opens in a new tab)</span></a> and <a href="https://github.com/Zenoglyphs-VM" target="_blank" rel="noopener noreferrer">Zenoglyphs VM<span class="sr-only"> (opens in a new tab)</span></a> are indexed. Extension-chain projects are grouped under L2 &amp; Extension Chains.</p>
         <p>Category counts show repositories with events in the current snapshot. Reviewed repositories are categorized by content, and forks follow their upstream projects. Name and description rules place unreviewed repositories, with Community &amp; Apps as the default.</p>
         <p>GitHub scans are scheduled every 30 minutes. This page checks for newer snapshots every minute while visible. GitHub can delay public events, and busy repositories are sampled.</p>
+        <details id="coverage-details" hidden>
+          <summary>Discovery and sampling details</summary>
+          <div id="coverage-limits"></div>
+        </details>
         <details id="catalog" tabindex="-1">
           <summary>Browse the repository index</summary>
           <div class="catalog-controls sticky-controls" id="catalog-controls">
             <div class="toolbar-search">
-              <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
+              <div class="search"><label for="catalog-search">Find an indexed repository</label><input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="140" autocomplete="off"></div>
               <div class="toolbar-actions">
                 <button class="toolbar-action" id="clear-catalog-filters" type="button" aria-controls="catalog-list" disabled>Clear Filters</button>
                 <button class="toolbar-action copy-link" id="copy-catalog-link" type="button" data-copy-section="catalog" disabled>Copy Link</button>
@@ -144,7 +190,7 @@
           <ul class="catalog-list" id="catalog-list"></ul>
           <button class="more" id="catalog-more" type="button" aria-controls="catalog-list" hidden>Load more repositories</button>
         </details>
-        <a href="https://docs.github.com/en/rest/activity/events" rel="noreferrer">GitHub public event documentation</a>
+        <a href="https://docs.github.com/en/rest/activity/events" target="_blank" rel="noopener noreferrer">GitHub public event documentation<span class="sr-only"> (opens in a new tab)</span></a>
       </section>
       <p class="sr-only" id="copy-link-status" role="status"></p>
     </main>
