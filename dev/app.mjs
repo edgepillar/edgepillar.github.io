@@ -10,6 +10,7 @@ const search = byId("search");
 const categorySelect = byId("activity-category");
 const typeSelect = byId("activity-type");
 const clearActivityFilters = byId("clear-activity-filters");
+const copyActivityLink = byId("copy-activity-link");
 const more = byId("more");
 const refresh = byId("refresh");
 const newEvents = byId("new-events");
@@ -19,6 +20,7 @@ const catalogSearch = byId("catalog-search");
 const catalogCategory = byId("catalog-category");
 const catalogSort = byId("catalog-sort");
 const clearCatalogFilters = byId("clear-catalog-filters");
+const copyCatalogLink = byId("copy-catalog-link");
 const catalogStatus = byId("catalog-status");
 const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
@@ -281,6 +283,7 @@ function renderActiveRepos(matches) {
 
 function renderEvents() {
   clearActivityFilters.disabled = search.value === "" && category === "all" && filter === "all";
+  copyActivityLink.disabled = clearActivityFilters.disabled;
   if (!current) return;
   const query = search.value.trim().toLowerCase();
   matches = current.events.filter((event) => {
@@ -364,6 +367,7 @@ function renderChart() {
 
 function renderCatalog() {
   clearCatalogFilters.disabled = catalogSearch.value === "" && catalogCategory.value === "all" && catalogSort.value === "recent";
+  copyCatalogLink.disabled = clearCatalogFilters.disabled;
   if (!current || !catalog.open) return;
   const query = catalogSearch.value.trim().toLowerCase();
   const group = catalogCategory.value;
@@ -559,7 +563,8 @@ renderEvents();
 renderCatalog();
 updateFilterLinks(initialFilterLink.section);
 if (initialFilterLink.section) showSection(initialFilterLink.section);
-document.querySelectorAll("[data-copy-section]").forEach(enableCopyLink);
+enableCopyLink(copyActivityLink);
+enableCopyLink(copyCatalogLink);
 window.addEventListener("hashchange", followFilterLink);
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });

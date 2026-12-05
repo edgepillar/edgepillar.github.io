@@ -10,7 +10,7 @@
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./styles.css?v=86613fdb7691">
-    <script src="./app.mjs?v=e8bd33e7ab8b" type="module"></script>
+    <script src="./app.mjs?v=d04254181af0" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -49,7 +49,7 @@
             <label class="search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
             <div class="toolbar-actions">
               <button class="toolbar-action" id="clear-activity-filters" type="button" aria-controls="events active-repos" disabled>Clear Filters</button>
-              <button class="toolbar-action copy-link" type="button" data-copy-section="activity">Copy Link</button>
+              <button class="toolbar-action copy-link" id="copy-activity-link" type="button" data-copy-section="activity" disabled>Copy Link</button>
               <a class="toolbar-action" href="#catalog">Repo Index</a>
             </div>
           </div>
@@ -106,7 +106,7 @@
               <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
               <div class="toolbar-actions">
                 <button class="toolbar-action" id="clear-catalog-filters" type="button" aria-controls="catalog-list" disabled>Clear Filters</button>
-                <button class="toolbar-action copy-link" type="button" data-copy-section="catalog">Copy Link</button>
+                <button class="toolbar-action copy-link" id="copy-catalog-link" type="button" data-copy-section="catalog" disabled>Copy Link</button>
                 <a class="toolbar-action" href="#activity">Activity</a>
               </div>
             </div>
