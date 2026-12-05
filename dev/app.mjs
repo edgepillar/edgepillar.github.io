@@ -1,6 +1,6 @@
 import {
-  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, eventUrl, parseFeed, repositoryCategory,
-} from "./feed-model.mjs?v=1f3e363035dd";
+  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, eventUrl, parseFeed,
+} from "./feed-model.mjs?v=6f823d2717ff";
 import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
 
 const byId = (id) => document.getElementById(id);
@@ -48,7 +48,7 @@ const sectionLinks = [...document.querySelectorAll('a[href^="#"]')].map((link) =
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
 const categoryButtons = new Map();
 const kinds = { push: "Push", pull: "Pull request", issue: "Issue", release: "Release" };
-const sources = { ecosystem: "Ecosystem account", metadata: "Repository metadata", search: "GitHub search match" };
+const sources = { ecosystem: "Ecosystem account", metadata: "Repository metadata", curated: "Curated list", search: "GitHub search match" };
 const utc = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 const calendar = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const count = new Intl.NumberFormat("en");
@@ -583,9 +583,7 @@ function applySnapshot(feed) {
   current = feed;
   queued = undefined;
   newEvents.hidden = true;
-  repositories = new Map(feed.repositories.map((repo) => [
-    repo.name.toLowerCase(), { ...repo, category: repositoryCategory(repo.name) },
-  ]));
+  repositories = new Map(feed.repositories.map((repo) => [repo.name.toLowerCase(), repo]));
   const activeRepos = new Set(feed.events.map((event) => event.repo.toLowerCase()));
   const categoryCounts = { all: activeRepos.size };
   for (const repo of activeRepos) {
