@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=6287e7e5d846">
-    <script src="./app.mjs?v=5c5eaaa32478" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=86613fdb7691">
+    <script src="./app.mjs?v=e8bd33e7ab8b" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -49,6 +49,7 @@
             <label class="search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
             <div class="toolbar-actions">
               <button class="toolbar-action" id="clear-activity-filters" type="button" aria-controls="events active-repos" disabled>Clear Filters</button>
+              <button class="toolbar-action copy-link" type="button" data-copy-section="activity">Copy Link</button>
               <a class="toolbar-action" href="#catalog">Repo Index</a>
             </div>
           </div>
@@ -105,6 +106,7 @@
               <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
               <div class="toolbar-actions">
                 <button class="toolbar-action" id="clear-catalog-filters" type="button" aria-controls="catalog-list" disabled>Clear Filters</button>
+                <button class="toolbar-action copy-link" type="button" data-copy-section="catalog">Copy Link</button>
                 <a class="toolbar-action" href="#activity">Activity</a>
               </div>
             </div>
@@ -126,6 +128,7 @@
         </details>
         <a href="https://docs.github.com/en/rest/activity/events" rel="noreferrer">GitHub public event documentation</a>
       </section>
+      <p class="sr-only" id="copy-link-status" role="status"></p>
     </main>
     <footer class="shell footer"><a href="../">edgepillar home</a><a href="./feed.json">JSON snapshot</a></footer>
   </body>

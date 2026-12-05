@@ -109,14 +109,18 @@ function restoreLinkedFilters(section, controls, params) {
   return setFilterValues(controls, values);
 }
 
-function updateFilterLinks(section) {
+function filterLinkSuffix() {
   const params = new URLSearchParams({ filters: "1" });
   for (const [name, controls] of Object.entries({ activity: activityFilterControls, catalog: catalogFilterControls })) {
     for (const [field, control] of Object.entries(controls)) {
       if (control.value !== defaultFilterValue(control)) params.set(name + "-" + field, control.value);
     }
   }
-  const suffix = "?" + params.toString();
+  return "?" + params.toString();
+}
+
+function updateFilterLinks(section) {
+  const suffix = filterLinkSuffix();
   for (const item of sectionLinks) item.link.hash = item.section + suffix;
   const hash = "#" + section + suffix;
   if (location.hash !== hash) {
@@ -126,6 +130,31 @@ function updateFilterLinks(section) {
       // The section links still carry the current filters if history updates are restricted.
     }
   }
+}
+
+function enableCopyLink(button) {
+  const label = button.textContent;
+  const copyStatus = byId("copy-link-status");
+  let feedbackTimer;
+  let copying = false;
+  button.addEventListener("click", async () => {
+    if (copying) return;
+    copying = true;
+    window.clearTimeout(feedbackTimer);
+    copyStatus.textContent = "";
+    const address = new URL(location.pathname, location.origin);
+    address.hash = button.dataset.copySection + filterLinkSuffix();
+    try {
+      await navigator.clipboard.writeText(address.href);
+      button.textContent = "Copied";
+      copyStatus.textContent = "Link copied.";
+    } catch {
+      button.textContent = "Copy failed";
+      copyStatus.textContent = "Could not copy the link.";
+    }
+    copying = false;
+    feedbackTimer = window.setTimeout(() => { button.textContent = label; }, 2000);
+  });
 }
 
 function showSection(section) {
@@ -530,6 +559,7 @@ renderEvents();
 renderCatalog();
 updateFilterLinks(initialFilterLink.section);
 if (initialFilterLink.section) showSection(initialFilterLink.section);
+document.querySelectorAll("[data-copy-section]").forEach(enableCopyLink);
 window.addEventListener("hashchange", followFilterLink);
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
