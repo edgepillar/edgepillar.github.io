@@ -52,9 +52,13 @@ const catalogMoreObserver = observeMore(catalogMore, appendCatalog);
 function restoreFilterControls(key, controls) {
   let saved;
   try {
-    saved = JSON.parse(sessionStorage.getItem(key));
+    const stored = localStorage.getItem(key);
+    const previousSession = stored === null ? sessionStorage.getItem(key) : null;
+    saved = JSON.parse(stored ?? previousSession);
+    if (previousSession !== null) localStorage.setItem(key, previousSession);
+    sessionStorage.removeItem(key);
   } catch {
-    return;
+    // A readable preference can still be applied if migration fails.
   }
   for (const [field, control] of Object.entries(controls)) {
     const value = saved?.[field];
@@ -67,11 +71,12 @@ function restoreFilterControls(key, controls) {
 function saveFilterControls(key, controls, isDefault) {
   try {
     if (isDefault) {
-      sessionStorage.removeItem(key);
+      localStorage.removeItem(key);
     } else {
       const values = Object.fromEntries(Object.entries(controls).map(([field, control]) => [field, control.value]));
-      sessionStorage.setItem(key, JSON.stringify(values));
+      localStorage.setItem(key, JSON.stringify(values));
     }
+    sessionStorage.removeItem(key);
   } catch {
     // Filtering remains available when browser storage is blocked.
   }
