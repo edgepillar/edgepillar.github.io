@@ -9,8 +9,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>Momentum Falls / edgepillar dev</title>
     <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=c149fbcdc953">
-    <script src="./app.mjs?v=88a6372084f1" type="module"></script>
+    <link rel="stylesheet" href="./styles.css?v=daa057dc6e6c">
+    <script src="./app.mjs?v=32800a12822e" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#activity">Skip to activity</a>
@@ -35,27 +35,25 @@
         <div><dt>Last GitHub scan · UTC</dt><dd><time id="scan-time">—</time></dd></div>
       </dl>
       <section id="activity" class="activity" aria-labelledby="activity-heading">
-        <div class="filters">
-          <div class="filter-row">
-            <div id="category-filters" class="types categories" role="group" aria-label="Repository category"></div>
-            <p class="scan-state"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
+        <p class="scan-state"><span class="signal" id="signal" aria-hidden="true"></span><span id="scan-state">Loading GitHub snapshot…</span></p>
+        <div class="activity-filters sticky-controls" id="activity-filters">
+          <div id="category-filters" class="types categories" role="group" aria-label="Repository category"></div>
+          <div class="types event-types" role="group" aria-label="Event type">
+            <button type="button" data-filter="all" aria-pressed="true">All events</button>
+            <button type="button" data-filter="push" aria-pressed="false">Pushes</button>
+            <button type="button" data-filter="pull" aria-pressed="false">Pull requests</button>
+            <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
+            <button type="button" data-filter="release" aria-pressed="false">Releases</button>
           </div>
-          <div class="filter-row">
-            <div class="types event-types" role="group" aria-label="Event type">
-              <button type="button" data-filter="all" aria-pressed="true">All events</button>
-              <button type="button" data-filter="push" aria-pressed="false">Pushes</button>
-              <button type="button" data-filter="pull" aria-pressed="false">Pull requests</button>
-              <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
-              <button type="button" data-filter="release" aria-pressed="false">Releases</button>
-            </div>
-          </div>
+          <label class="search activity-search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
+          <label class="search activity-select">Category <select id="activity-category" aria-controls="events active-repos"></select></label>
+          <label class="search activity-select">Event type <select id="activity-type" aria-controls="events active-repos"></select></label>
         </div>
         <div class="activity-grid">
           <div class="stream">
             <div class="stream-header">
-              <h2 id="activity-heading">Recent activity</h2>
-              <div class="stream-tools">
-                <label class="search"><span class="sr-only">Filter by repository</span><input type="search" id="search" placeholder="Filter by repository" maxlength="100" autocomplete="off"></label>
+              <div class="stream-heading">
+                <h2 id="activity-heading">Recent activity</h2>
                 <button type="button" id="refresh">Refresh feed</button>
               </div>
               <p class="feed-status" id="feed-status" role="status">Loading the activity feed…</p>
@@ -96,7 +94,7 @@
         <p>GitHub scans are scheduled every 30 minutes. This page checks for newer snapshots every minute while visible. GitHub can delay public events, and busy repositories are sampled.</p>
         <details id="catalog">
           <summary>Browse the repository index</summary>
-          <div class="catalog-controls" id="catalog-controls">
+          <div class="catalog-controls sticky-controls" id="catalog-controls">
             <label class="search">Find an indexed repository <input type="search" id="catalog-search" placeholder="Owner or repository" maxlength="100" autocomplete="off"></label>
             <label class="search">Category
               <select id="catalog-category">

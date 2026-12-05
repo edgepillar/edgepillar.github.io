@@ -4,8 +4,11 @@ import {
 import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
 
 const byId = (id) => document.getElementById(id);
+const activitySection = byId("activity");
 const events = byId("events");
 const search = byId("search");
+const categorySelect = byId("activity-category");
+const typeSelect = byId("activity-type");
 const more = byId("more");
 const refresh = byId("refresh");
 const newEvents = byId("new-events");
@@ -152,6 +155,26 @@ function renderEvents() {
   events.replaceChildren(...matches.slice(0, pageSize).map(makeEvent));
   renderActiveRepos(matches);
   syncEventCount();
+}
+
+function applyActivityFilters() {
+  const scrolledPastHeading = activitySection.getBoundingClientRect().top < 0;
+  renderEvents();
+  if (scrolledPastHeading) activitySection.scrollIntoView({ block: "start" });
+}
+
+function selectActivityCategory(key) {
+  category = key;
+  categorySelect.value = key;
+  for (const [id, { button }] of categoryButtons) button.setAttribute("aria-pressed", String(id === key));
+  applyActivityFilters();
+}
+
+function selectActivityType(key) {
+  filter = key;
+  typeSelect.value = key;
+  for (const button of typeButtons) button.setAttribute("aria-pressed", String(button.dataset.filter === key));
+  applyActivityFilters();
 }
 
 function syncEventCount() {
@@ -324,23 +347,20 @@ for (const [key, label] of Object.entries({ all: "All repos", ...REPOSITORY_CATE
   button.setAttribute("aria-pressed", String(key === category));
   button.setAttribute("aria-controls", "events active-repos");
   button.append(node("span", label), badge);
-  button.addEventListener("click", () => {
-    category = key;
-    for (const [id, entry] of categoryButtons) entry.button.setAttribute("aria-pressed", String(id === key));
-    renderEvents();
-  });
+  button.addEventListener("click", () => selectActivityCategory(key));
   categoryButtons.set(key, { button, badge });
   byId("category-filters").append(button);
+  categorySelect.append(new Option(label, key));
 }
 
 for (const button of typeButtons) {
-  button.addEventListener("click", () => {
-    filter = button.dataset.filter;
-    for (const item of typeButtons) item.setAttribute("aria-pressed", String(item === button));
-    renderEvents();
-  });
+  const key = button.dataset.filter;
+  button.addEventListener("click", () => selectActivityType(key));
+  typeSelect.append(new Option(button.textContent, key));
 }
-search.addEventListener("input", renderEvents);
+categorySelect.addEventListener("change", () => selectActivityCategory(categorySelect.value));
+typeSelect.addEventListener("change", () => selectActivityType(typeSelect.value));
+search.addEventListener("input", applyActivityFilters);
 more.addEventListener("click", () => appendEvents(true));
 newEvents.addEventListener("click", () => {
   if (queued) applySnapshot(queued);
