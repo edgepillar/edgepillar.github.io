@@ -18,6 +18,10 @@ const files = new Map([
   ["/dev/app.mjs", ["dev/app.mjs", "text/javascript; charset=utf-8"]],
   ["/dev/feed-model.mjs", ["dev/feed-model.mjs", "text/javascript; charset=utf-8"]],
   ["/dev/feed.json", ["dev/feed.json", "application/json; charset=utf-8"]],
+  ["/dev/fonts/space-grotesk-latin-wght-normal.woff2", ["dev/fonts/space-grotesk-latin-wght-normal.woff2", "font/woff2"]],
+  ["/dev/fonts/jetbrains-mono-latin-wght-normal.woff2", ["dev/fonts/jetbrains-mono-latin-wght-normal.woff2", "font/woff2"]],
+  ["/dev/fonts/space-grotesk-OFL.txt", ["dev/fonts/space-grotesk-OFL.txt", "text/plain; charset=utf-8"]],
+  ["/dev/fonts/jetbrains-mono-OFL.txt", ["dev/fonts/jetbrains-mono-OFL.txt", "text/plain; charset=utf-8"]],
 ]);
 
 const port = Number(process.env.PORT || 4173);

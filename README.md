@@ -42,6 +42,8 @@ GitHub Actions scans on a 30-minute schedule using the workflow token. GitHub ma
 
 The saved `dev/feed.json` also powers the local preview at `/dev/`. To refresh it locally, run `GH_TOKEN="$(gh auth token)" node tools/refresh-dev-feed.mjs` with an authorized GitHub CLI session. The workflow publishes the last valid snapshot when a scan cannot finish.
 
+The activity page self-hosts the Latin variable WOFF2 fonts from [Space Grotesk](https://fontsource.org/fonts/space-grotesk) and [JetBrains Mono](https://fontsource.org/fonts/jetbrains-mono). They come from Fontsource's variable packages at version 5.3.0. The original OFL notices are in `dev/fonts/`.
+
 ## Public sources
 
 - [Public profile](https://github.com/edgepillar)

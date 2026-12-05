@@ -15,7 +15,7 @@ const sources = { ecosystem: "Ecosystem account", metadata: "Repository metadata
 const utc = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 const calendar = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const count = new Intl.NumberFormat("en");
-const pageSize = 24;
+const pageSize = 8;
 const poll = 60000;
 const bucket = 6 * 3600000;
 let current;
@@ -48,33 +48,42 @@ function time(at) {
   return result;
 }
 
-const resize = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => {
-  for (const { target, borderBoxSize } of entries) {
-    spanCard(target, borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height);
-  }
-}) : null;
-
-function spanCard(card, height) {
-  const rows = "span " + Math.ceil((height + 14) / 4);
-  if (card.parentElement.style.gridRowEnd !== rows) card.parentElement.style.gridRowEnd = rows;
-}
-
 function makeEvent(event) {
   const item = node("li", undefined, "event");
   const card = node("article", undefined, "card");
   card.dataset.kind = event.kind;
   const meta = node("div", undefined, "event-meta");
-  meta.append(node("span", kinds[event.kind], "event-type"), time(event.at));
+  const repo = link(event.repo, "https://github.com/" + event.repo, "repo-link");
+  const label = event.action === "merged" ? "Merged PR" : kinds[event.kind];
+  meta.append(node("span", label, "event-type"), repo, time(event.at));
   const title = node("h3");
   const eventTitle = EVENT_LABELS[event.kind][event.action] + (event.number ? " #" + event.number : "");
   title.append(link(eventTitle, eventUrl(event)));
-  const repo = node("p", undefined, "card-meta");
-  repo.append(link(event.repo, "https://github.com/" + event.repo, "repo-link"));
-  if (repositories.get(event.repo.toLowerCase())?.fork) repo.append(node("span", "Fork", "fork"));
-  card.append(meta, title, repo);
-  if (event.sha) card.append(node("code", event.sha.slice(0, 8), "hash"));
+  const detail = node("div", undefined, "event-detail");
+  detail.append(title);
+  if (event.sha) detail.append(node("code", event.sha.slice(0, 8), "hash"));
+  if (repositories.get(event.repo.toLowerCase())?.fork) detail.append(node("span", "Fork", "fork"));
+  card.append(meta, detail);
   item.append(card);
   return item;
+}
+
+function renderActiveRepos(matches) {
+  const activity = new Map();
+  for (const { repo, at } of matches) {
+    const key = repo.toLowerCase();
+    if (!activity.has(key)) activity.set(key, { repo, at, total: 0 });
+    activity.get(key).total += 1;
+  }
+  const latest = [...activity.values()].slice(0, 4);
+  byId("active-status").textContent = latest.length + " of " + count.format(activity.size);
+  byId("active-repos").replaceChildren(...latest.map(({ repo, at, total }) => {
+    const item = node("li");
+    const metadata = node("div", undefined, "active-meta");
+    metadata.append(node("span", count.format(total) + (total === 1 ? " event" : " events")), time(at));
+    item.append(link(repo, "https://github.com/" + repo, "repo-link"), metadata);
+    return item;
+  }));
 }
 
 function renderEvents() {
@@ -83,16 +92,8 @@ function renderEvents() {
   const matches = current.events.filter((event) => (filter === "all" || event.kind === filter)
     && event.repo.toLowerCase().includes(query));
   const shown = matches.slice(0, limit);
-  resize?.disconnect();
-  events.classList.remove("is-masonry");
   events.replaceChildren(...shown.map(makeEvent));
-  if (resize && shown.length) {
-    const cards = [...events.querySelectorAll(".card")];
-    const heights = cards.map((card) => card.getBoundingClientRect().height);
-    cards.forEach((card, index) => spanCard(card, heights[index]));
-    events.classList.add("is-masonry");
-    cards.forEach((card) => resize.observe(card));
-  }
+  renderActiveRepos(matches);
   more.hidden = shown.length >= matches.length;
   if (shown.length) status.textContent = "Showing " + count.format(shown.length) + " of " + count.format(matches.length) + " events · UTC";
   else status.textContent = query || filter !== "all" ? "No events match these filters." : "No matching public events in this snapshot.";
@@ -154,6 +155,7 @@ function applySnapshot(feed) {
   newEvents.hidden = true;
   repositories = new Map(feed.repositories.map((repo) => [repo.name.toLowerCase(), repo]));
   byId("repo-count").textContent = count.format(feed.repositories.length);
+  byId("active-count").textContent = count.format(new Set(feed.events.map((event) => event.repo.toLowerCase())).size);
   byId("event-count").textContent = count.format(feed.events.length);
   byId("scan-time").replaceWith(Object.assign(time(feed.scannedAt), { id: "scan-time" }));
   byId("coverage-status").textContent = [
@@ -227,6 +229,7 @@ newEvents.addEventListener("click", () => {
 });
 catalog.addEventListener("toggle", renderCatalog);
 catalogSearch.addEventListener("input", renderCatalog);
+document.querySelector(".index-link").addEventListener("click", () => { catalog.open = true; });
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
 window.setInterval(() => { if (!document.hidden) loadFeed(); }, poll);
