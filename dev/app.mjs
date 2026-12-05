@@ -22,6 +22,10 @@ const clearCatalogFilters = byId("clear-catalog-filters");
 const catalogStatus = byId("catalog-status");
 const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
+const activityFilterKey = "momentum-falls.activity-filters";
+const catalogFilterKey = "momentum-falls.catalog-filters";
+const activityFilterControls = { search, category: categorySelect, type: typeSelect };
+const catalogFilterControls = { search: catalogSearch, category: catalogCategory, sort: catalogSort };
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
 const categoryButtons = new Map();
 const kinds = { push: "Push", pull: "Pull request", issue: "Issue", release: "Release" };
@@ -44,6 +48,34 @@ let loading = false;
 let lastError = false;
 const moreObserver = observeMore(more, appendEvents);
 const catalogMoreObserver = observeMore(catalogMore, appendCatalog);
+
+function restoreFilterControls(key, controls) {
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(key));
+  } catch {
+    return;
+  }
+  for (const [field, control] of Object.entries(controls)) {
+    const value = saved?.[field];
+    if (typeof value !== "string") continue;
+    if (control.type === "search") control.value = value.slice(0, control.maxLength);
+    else if ([...control.options].some((option) => option.value === value)) control.value = value;
+  }
+}
+
+function saveFilterControls(key, controls, isDefault) {
+  try {
+    if (isDefault) {
+      sessionStorage.removeItem(key);
+    } else {
+      const values = Object.fromEntries(Object.entries(controls).map(([field, control]) => [field, control.value]));
+      sessionStorage.setItem(key, JSON.stringify(values));
+    }
+  } catch {
+    // Filtering remains available when browser storage is blocked.
+  }
+}
 
 function observeMore(button, append) {
   if (typeof IntersectionObserver !== "function") return;
@@ -163,7 +195,13 @@ function renderEvents() {
 function applyActivityFilters() {
   const scrolledPastHeading = activitySection.getBoundingClientRect().top < 0;
   renderEvents();
+  saveFilterControls(activityFilterKey, activityFilterControls, clearActivityFilters.disabled);
   if (scrolledPastHeading) activitySection.scrollIntoView({ block: "start" });
+}
+
+function syncActivityFilterButtons() {
+  for (const [id, { button }] of categoryButtons) button.setAttribute("aria-pressed", String(id === category));
+  for (const button of typeButtons) button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
 }
 
 function selectActivityFilters(nextCategory, nextType) {
@@ -171,8 +209,7 @@ function selectActivityFilters(nextCategory, nextType) {
   filter = nextType;
   categorySelect.value = category;
   typeSelect.value = filter;
-  for (const [id, { button }] of categoryButtons) button.setAttribute("aria-pressed", String(id === category));
-  for (const button of typeButtons) button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
+  syncActivityFilterButtons();
   applyActivityFilters();
 }
 
@@ -238,6 +275,7 @@ function renderCatalog() {
 function applyCatalogFilters() {
   const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
   renderCatalog();
+  saveFilterControls(catalogFilterKey, catalogFilterControls, clearCatalogFilters.disabled);
   if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
 }
 
@@ -400,6 +438,13 @@ catalogMore.addEventListener("click", () => appendCatalog(true));
 for (const link of document.querySelectorAll('a[href="#catalog"]')) {
   link.addEventListener("click", () => { catalog.open = true; });
 }
+restoreFilterControls(activityFilterKey, activityFilterControls);
+category = categorySelect.value;
+filter = typeSelect.value;
+syncActivityFilterButtons();
+renderEvents();
+restoreFilterControls(catalogFilterKey, catalogFilterControls);
+renderCatalog();
 if (location.hash === "#catalog") catalog.open = true;
 refresh.addEventListener("click", () => loadFeed(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
