@@ -64,11 +64,11 @@ const PRIVATE_TEXT = /@|(?:https?|file):\/\/|(?:^|[ (])(?:~\/|\/(?:Users|home|Vo
 
 export function safeHeadline(value) {
   if (typeof value !== "string") return;
-  const line = value.split(/[\r\n\u2028\u2029]/, 1)[0].trim().replace(/\s+/g, " ")
-    .replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
-    .replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...");
-  if (!line || !/^[\x20-\x7e]+$/.test(line) || PRIVATE_TEXT.test(line)) return;
-  return line.length > 180 ? line.slice(0, 177).trimEnd() + "..." : line;
+  const line = value.split(/[\r\n\v\f\u0085\u2028\u2029]/, 1)[0]
+    .replace(/\t/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .replace(/\s+/g, " ").trim();
+  if (!line || PRIVATE_TEXT.test(line.normalize("NFKC").replace(/[\u2013\u2014]/g, "-"))) return;
+  return line.length > 180 ? line.slice(0, 177).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "..." : line;
 }
 
 function isDate(value) {
@@ -77,6 +77,14 @@ function isDate(value) {
 
 function isCount(value) {
   return Number.isSafeInteger(value) && value >= 0;
+}
+
+function coverageNames(value, count, isName) {
+  if (!Array.isArray(value) || value.length > count || !value.every(isName)
+    || new Set(value.map((name) => name.toLowerCase())).size !== value.length) {
+    throw new Error("Invalid coverage details in snapshot.");
+  }
+  return value;
 }
 
 export function parseRepositoryRelease(value) {
@@ -123,6 +131,7 @@ export function parseFeed(feed) {
   const events = feed.events.map((event) => {
     if (typeof event?.id !== "string" || !/^\d{1,24}$/.test(event.id) || ids.has(event.id)
       || typeof event.repo !== "string" || !names.has(event.repo.toLowerCase())
+      || typeof event.kind !== "string" || typeof event.action !== "string"
       || !Object.hasOwn(EVENT_LABELS, event.kind) || !Object.hasOwn(EVENT_LABELS[event.kind], event.action)
       || !isDate(event.at) || Date.parse(event.at) > Date.parse(feed.scannedAt)
       || Date.parse(event.at) < Date.parse(feed.scannedAt) - WINDOW_DAYS * 86400000) {
@@ -143,7 +152,63 @@ export function parseFeed(feed) {
   });
   events.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   const { scanned, attempted, limitedSources, sampledRepositories } = feed.coverage;
-  return { version: 1, scannedAt: feed.scannedAt, coverage: { scanned, attempted, limitedSources, sampledRepositories }, repositories, events };
+  const coverage = { scanned, attempted, limitedSources, sampledRepositories };
+  if (feed.coverage.limitedSourceNames !== undefined) {
+    coverage.limitedSourceNames = coverageNames(feed.coverage.limitedSourceNames, limitedSources,
+      (name) => typeof name === "string" && safeHeadline(name) === name);
+  }
+  if (feed.coverage.sampledRepositoryNames !== undefined) {
+    coverage.sampledRepositoryNames = coverageNames(feed.coverage.sampledRepositoryNames, sampledRepositories,
+      (name) => typeof name === "string" && names.has(name.toLowerCase()));
+  }
+  return { version: 1, scannedAt: feed.scannedAt, coverage, repositories, events };
+}
+
+export function filterActivity(events, repositories, { category, type, query }) {
+  const search = query.trim().toLowerCase();
+  const exact = repositories.has(search);
+  return events.filter((event) => {
+    const name = event.repo.toLowerCase();
+    return (category === "all" || repositories.get(name)?.category === category)
+      && (type === "all" || event.kind === type) && (exact ? name === search : name.includes(search));
+  });
+}
+
+export const VOLUME_BUCKET_MS = 6 * 3600000;
+
+export function eventVolume(events, scannedAt) {
+  const end = Date.parse(scannedAt);
+  const start = end - 28 * VOLUME_BUCKET_MS;
+  const series = Array.from({ length: 28 }, (_, index) => ({
+    start: start + index * VOLUME_BUCKET_MS, total: 0, kinds: { push: 0, pull: 0, issue: 0, release: 0 },
+  }));
+  for (const event of events) {
+    const at = Date.parse(event.at);
+    if (at < start || at > end) continue;
+    const index = Math.min(series.length - 1, Math.floor((at - start) / VOLUME_BUCKET_MS));
+    series[index].kinds[event.kind] += 1;
+    series[index].total += 1;
+  }
+  return series;
+}
+
+export function createAutoPagination(limit = 2) {
+  let waves = 0;
+  let filters;
+  return {
+    get available() { return waves < limit; },
+    take() {
+      if (waves >= limit) return false;
+      waves += 1;
+      return true;
+    },
+    setFilters(next) {
+      if (next === filters) return false;
+      filters = next;
+      waves = 0;
+      return true;
+    },
+  };
 }
 
 export function eventUrl(event) {

@@ -1,6 +1,7 @@
 import {
-  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, eventUrl, parseFeed,
-} from "./feed-model.mjs?v=6f823d2717ff";
+  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, VOLUME_BUCKET_MS,
+  createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
+} from "./feed-model.mjs?v=683364b6e00c";
 import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
 
 const byId = (id) => document.getElementById(id);
@@ -24,6 +25,9 @@ const copyCatalogLink = byId("copy-catalog-link");
 const catalogStatus = byId("catalog-status");
 const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
+const activeMore = byId("active-more");
+const timeZone = byId("time-zone");
+const toggleRefresh = byId("toggle-refresh");
 const filterSections = {
   activity: {
     key: "momentum-falls.activity-filters",
@@ -45,19 +49,30 @@ const filterSections = {
   },
 };
 const sectionLinks = [...document.querySelectorAll('a[href^="#"]')].map((link) => ({ link, section: link.hash.slice(1) }));
+const primaryLinks = sectionLinks.filter(({ link }) => link.closest(".primary-nav"));
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
 const categoryButtons = new Map();
 const kinds = { push: "Push", pull: "Pull request", issue: "Issue", release: "Release" };
 const sources = { ecosystem: "Ecosystem account", metadata: "Repository metadata", curated: "Curated list", search: "GitHub search match" };
-const utc = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
-const calendar = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const dateOptions = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short" };
+const dates = {
+  utc: new Intl.DateTimeFormat("en-GB", { ...dateOptions, timeZone: "UTC" }),
+  local: new Intl.DateTimeFormat("en-GB", dateOptions),
+};
+const calendars = {
+  utc: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }),
+  local: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }),
+};
 const count = new Intl.NumberFormat("en");
-const pageSize = 8;
+const pageSize = 16;
 const catalogPageSize = 16;
 const poll = 60000;
-const bucket = 6 * 3600000;
+const activePageSize = 4;
+const activityPagination = createAutoPagination();
+const catalogPagination = createAutoPagination();
 let current;
 let queued;
+let feedValidators = {};
 let repositories = new Map();
 let filter = "all";
 let category = "all";
@@ -65,9 +80,13 @@ let matches = [];
 let catalogMatches = [];
 let loading = false;
 let lastError = false;
+let autoRefresh = true;
+let expandedActive = false;
+let suppressAutoLoad = false;
+let navigationTimer;
 let sharedFilterSections = new Set();
-const moreObserver = observeMore(more, appendEvents);
-const catalogMoreObserver = observeMore(catalogMore, appendCatalog);
+const moreObserver = observeMore(more, activityPagination, appendEvents);
+const catalogMoreObserver = observeMore(catalogMore, catalogPagination, appendCatalog);
 
 function readSavedFilterValues(key, { migrate = false } = {}) {
   let saved;
@@ -318,16 +337,47 @@ function enableCopyLink(button) {
   });
 }
 
-function showSection(section) {
+function setCurrentSection(section) {
+  byId("coverage").toggleAttribute("data-navigation-target", section === "coverage");
+  for (const { link, section: linkedSection } of primaryLinks) {
+    if (linkedSection === section) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+function resumeAutoLoad() {
+  window.clearTimeout(navigationTimer);
+  document.removeEventListener("scrollend", resumeAutoLoad);
+  suppressAutoLoad = false;
+  syncObserver(moreObserver, more, activityPagination);
+  syncObserver(catalogMoreObserver, catalogMore, catalogPagination);
+}
+
+function suspendAutoLoad() {
+  window.clearTimeout(navigationTimer);
+  suppressAutoLoad = true;
+  syncObserver(moreObserver, more, activityPagination);
+  syncObserver(catalogMoreObserver, catalogMore, catalogPagination);
+  document.addEventListener("scrollend", resumeAutoLoad, { once: true });
+  navigationTimer = window.setTimeout(resumeAutoLoad, 350);
+}
+
+function showSection(section, focus = true) {
   const target = byId(section);
   if (!target) return;
-  if (target === catalog) catalog.open = true;
-  target.scrollIntoView({ block: "start" });
-  target.focus({ preventScroll: true });
+  suspendAutoLoad();
+  if (target === catalog && !catalog.open) {
+    catalog.open = true;
+    renderCatalog();
+  }
+  setCurrentSection(section);
+  target.scrollIntoView({ block: "start", behavior: "instant" });
+  if (focus) (target === catalog ? catalog.querySelector("summary") : target).focus({ preventScroll: true });
 }
 
 function followFilterLink() {
   const link = readFilterLink();
+  if (link.section) suspendAutoLoad();
   const changedSections = restorePageFilters(link);
   if (changedSections.has("activity")) {
     syncActivityFilterButtons();
@@ -338,11 +388,20 @@ function followFilterLink() {
   showSection(link.section);
 }
 
-function observeMore(button, append) {
+function observeMore(button, pagination, append) {
   if (typeof IntersectionObserver !== "function") return;
   return new IntersectionObserver((entries) => {
-    if (!button.hidden && document.activeElement !== button && entries.some((entry) => entry.isIntersecting)) append();
+    if (!suppressAutoLoad && !button.hidden && document.activeElement !== button
+      && entries.some((entry) => entry.isIntersecting) && pagination.take()) append();
   }, { rootMargin: "0px 0px 260px 0px" });
+}
+
+function syncObserver(observer, button, pagination) {
+  observer?.unobserve(button);
+  observer?.takeRecords();
+  if (!suppressAutoLoad && pagination.available && !button.hidden && (button !== catalogMore || catalog.open)) {
+    observer?.observe(button);
+  }
 }
 
 function node(tag, text, className) {
@@ -357,13 +416,31 @@ function link(label, href, className) {
   anchor.href = href;
   anchor.target = "_blank";
   anchor.rel = "noopener noreferrer";
+  anchor.append(node("span", " (opens in a new tab)", "sr-only"));
   return anchor;
 }
 
-function time(at) {
-  const result = node("time", utc.format(new Date(at)));
+function relativeTime(at) {
+  const minutes = Math.floor(Math.max(0, Date.now() - Date.parse(at)) / 60000);
+  if (!minutes) return "Just now";
+  if (minutes < 60) return minutes + "m ago";
+  if (minutes < 1440) return Math.floor(minutes / 60) + "h ago";
+  return Math.floor(minutes / 1440) + "d ago";
+}
+
+function updateTime(element) {
+  const formatted = dates[timeZone.value].format(Date.parse(element.dateTime));
+  element.title = formatted + " · " + element.dateTime;
+  if (element.hasAttribute("data-relative")) {
+    element.replaceChildren(document.createTextNode(relativeTime(element.dateTime)), node("span", ", " + formatted, "sr-only"));
+  } else element.textContent = formatted;
+}
+
+function time(at, relative = false) {
+  const result = node("time");
   result.dateTime = at;
-  result.title = at + " (UTC)";
+  result.toggleAttribute("data-relative", relative);
+  updateTime(result);
   return result;
 }
 
@@ -377,11 +454,10 @@ function makeEvent(event) {
   if (event.kind === "push" && event.sha) label = "Commit";
   if (event.kind === "pull") label = event.action === "merged" ? "Merged PR" : "PR " + event.action;
   if (event.kind === "issue") label = "Issue " + event.action;
-  meta.append(node("span", label, "event-type"), repo, time(event.at));
+  meta.append(node("span", label, "event-type"), repo, time(event.at, true));
   const title = node("h3");
   const fallback = EVENT_LABELS[event.kind][event.action] + (event.number ? " #" + event.number : "");
   const headline = link(event.headline || fallback, eventUrl(event));
-  headline.append(node("span", " (opens in a new tab)", "sr-only"));
   title.append(headline);
   const detail = node("div", undefined, "event-detail");
   detail.append(title);
@@ -397,7 +473,23 @@ function makeRepositoryCard(repo, recentActivity) {
   const item = node("li", undefined, "repo-card");
   const url = "https://github.com/" + repo.name;
   const heading = node("div", undefined, "repo-card-heading");
-  heading.append(link(repo.name, url, "repo-link"));
+  if (recentActivity) {
+    const selected = search.value.trim().toLowerCase() === repo.name.toLowerCase();
+    const filterRepo = node("button", repo.name, "repo-link repo-filter");
+    filterRepo.type = "button";
+    filterRepo.setAttribute("aria-pressed", String(selected));
+    filterRepo.setAttribute("aria-controls", "events");
+    filterRepo.addEventListener("click", () => {
+      search.value = selected ? "" : repo.name;
+      applyActivityFilters();
+      search.focus({ preventScroll: true });
+    });
+    const external = link("↗", url, "repo-external");
+    external.setAttribute("aria-label", "Open " + repo.name + " on GitHub (opens in a new tab)");
+    heading.append(filterRepo, external);
+  } else {
+    heading.append(link(repo.name, url, "repo-link"));
+  }
   if (repo.release) {
     const { tag, prerelease } = repo.release;
     const tagPath = tag.split("/").map(encodeURIComponent).join("/");
@@ -423,18 +515,21 @@ function makeRepositoryCard(repo, recentActivity) {
   return item;
 }
 
-function renderActiveRepos(matches) {
+function renderActiveRepos() {
   const activity = new Map();
   for (const { repo, at } of matches) {
     const key = repo.toLowerCase();
     if (!activity.has(key)) activity.set(key, { key, at, total: 0 });
     activity.get(key).total += 1;
   }
-  const latest = [...activity.values()].slice(0, 4);
+  const latest = [...activity.values()].slice(0, expandedActive ? activity.size : activePageSize);
   byId("active-status").textContent = latest.length + " of " + count.format(activity.size);
+  activeMore.hidden = activity.size <= activePageSize;
+  activeMore.setAttribute("aria-expanded", String(expandedActive && !activeMore.hidden));
+  activeMore.textContent = expandedActive ? "Show fewer" : "Show all active (" + count.format(activity.size) + ")";
   byId("active-repos").replaceChildren(...latest.map(({ key, at, total }) => {
     const recentActivity = node("span", undefined, "active-recency");
-    recentActivity.append(node("span", count.format(total) + (total === 1 ? " event" : " events") + " · "), time(at));
+    recentActivity.append(node("span", count.format(total) + (total === 1 ? " event" : " events") + " · "), time(at, true));
     return makeRepositoryCard(repositories.get(key), recentActivity);
   }));
 }
@@ -443,24 +538,23 @@ function renderEvents() {
   clearActivityFilters.disabled = search.value === "" && category === "all" && filter === "all";
   copyActivityLink.disabled = clearActivityFilters.disabled;
   if (!current) return;
-  const query = search.value.trim().toLowerCase();
-  matches = current.events.filter((event) => {
-    const repo = event.repo.toLowerCase();
-    return (category === "all" || repositories.get(repo)?.category === category)
-      && (filter === "all" || event.kind === filter) && repo.includes(query);
-  });
-  events.replaceChildren(...matches.slice(0, pageSize).map(makeEvent));
-  renderActiveRepos(matches);
+  const changed = activityPagination.setFilters(JSON.stringify([search.value, category, filter]));
+  const limit = changed ? pageSize : Math.max(pageSize, events.childElementCount);
+  matches = filterActivity(current.events, repositories, { category, type: filter, query: search.value });
+  events.replaceChildren(...matches.slice(0, limit).map(makeEvent));
+  renderActiveRepos();
+  renderChart();
   syncEventCount();
 }
 
 function applyActivityFilters() {
   const scrolledPastHeading = activitySection.getBoundingClientRect().top < 0;
+  setCurrentSection("activity");
   renderEvents();
   if (!sharedFilterSections.has("activity")) persistFilterControls("activity", clearActivityFilters.disabled);
   syncSaveFilterButton("activity");
   updateFilterLinks("activity");
-  if (scrolledPastHeading) activitySection.scrollIntoView({ block: "start" });
+  if (scrolledPastHeading) showSection("activity", false);
 }
 
 function syncActivityFilterButtons() {
@@ -480,9 +574,8 @@ function selectActivityFilters(nextCategory, nextType) {
 function syncEventCount() {
   const shown = events.childElementCount;
   more.hidden = shown >= matches.length;
-  moreObserver?.unobserve(more);
-  if (!more.hidden) moreObserver?.observe(more);
-  if (shown) status.textContent = "Showing " + count.format(shown) + " of " + count.format(matches.length) + " events · UTC";
+  syncObserver(moreObserver, more, activityPagination);
+  if (shown) status.textContent = "Showing " + count.format(shown) + " of " + count.format(matches.length) + " events";
   else status.textContent = search.value.trim() || filter !== "all" || category !== "all"
     ? "No events match these filters." : "No matching public events in this snapshot.";
 }
@@ -498,58 +591,98 @@ function appendEvents(moveFocus = false) {
 
 function renderChart() {
   const chart = byId("chart");
+  const detail = byId("chart-detail");
   const end = Date.parse(current.scannedAt);
-  const start = end - 28 * bucket;
-  const series = Array.from({ length: 28 }, () => ({ push: 0, pull: 0, issue: 0, release: 0 }));
-  for (const event of current.events) {
-    const index = Math.min(series.length - 1, Math.floor((Date.parse(event.at) - start) / bucket));
-    if (index >= 0) series[index][event.kind] += 1;
+  const series = eventVolume(matches, current.scannedAt);
+  const total = series.reduce((sum, slot) => sum + slot.total, 0);
+  const peak = Math.max(...series.map((slot) => slot.total));
+  const filtered = Boolean(search.value.trim()) || category !== "all" || filter !== "all";
+  const eventCount = (value) => count.format(value) + (value === 1 ? " event" : " events");
+  const summary = filtered ? " with the current filters" : "";
+  byId("chart-summary").textContent = eventCount(total) + " in the last seven days" + summary
+    + ". Peak six-hour interval: " + eventCount(peak) + ".";
+  chart.hidden = !total;
+  byId("chart-dates").hidden = !total;
+  if (!total) {
+    chart.replaceChildren();
+    detail.textContent = filtered ? "No events match these filters in the last seven days." : "No events in the last seven days.";
+    return;
   }
-  const totals = series.map((slot) => Object.values(slot).reduce((total, value) => total + value, 0));
-  const peak = Math.max(...totals, 1);
-  chart.replaceChildren(...series.map((slot, index) => {
-    const bar = node("div", undefined, "bar");
-    bar.title = utc.format(start + index * bucket) + " UTC · " + totals[index] + " events";
-    for (const [kind, volume] of Object.entries(slot)) {
-      if (!volume) continue;
-      const segment = node("span");
-      segment.dataset.kind = kind;
-      segment.style.setProperty("--height", (volume / peak * 100) + "%");
-      bar.append(segment);
+
+  const date = dates[timeZone.value];
+  const svg = "http://www.w3.org/2000/svg";
+  detail.textContent = eventCount(total) + " in the last seven days" + summary + ".";
+  chart.replaceChildren(...series.map((slot) => {
+    const bar = node("button", undefined, "bar");
+    bar.type = "button";
+    bar.setAttribute("aria-label", date.format(slot.start) + ": " + eventCount(slot.total));
+    bar.setAttribute("aria-pressed", "false");
+    const graphic = document.createElementNS(svg, "svg");
+    graphic.setAttribute("viewBox", "0 0 10 100");
+    graphic.setAttribute("preserveAspectRatio", "none");
+    graphic.setAttribute("aria-hidden", "true");
+    let y = 100;
+    const segments = slot.total ? Object.entries(slot.kinds) : [["empty", 0]];
+    for (const [kind, volume] of segments) {
+      if (!volume && kind !== "empty") continue;
+      const height = volume ? volume * 100 / peak : 2;
+      y -= height;
+      const segment = document.createElementNS(svg, "rect");
+      segment.setAttribute("data-kind", kind);
+      segment.setAttribute("y", y.toFixed(3));
+      segment.setAttribute("width", "10");
+      segment.setAttribute("height", height.toFixed(3));
+      graphic.append(segment);
     }
+    bar.append(graphic);
+    const interval = date.format(slot.start) + " – " + date.format(slot.start + VOLUME_BUCKET_MS);
+    const breakdown = Object.entries(slot.kinds).map(([kind, value]) => kinds[kind] + " " + count.format(value)).join(" · ");
+    const show = () => {
+      const message = interval + ": " + eventCount(slot.total) + " · " + breakdown;
+      if (detail.textContent !== message) detail.textContent = message;
+    };
+    bar.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") show(); });
+    bar.addEventListener("focus", show);
+    bar.addEventListener("click", () => {
+      chart.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+      bar.setAttribute("aria-pressed", "true");
+      show();
+    });
     return bar;
   }));
-  const total = totals.reduce((sum, value) => sum + value, 0);
-  byId("chart-summary").textContent = total + " events in the last seven days. Highest six-hour period: " + Math.max(...totals) + " events.";
-  byId("chart-dates").replaceChildren(node("span", calendar.format(start)), node("span", calendar.format(end)));
+  const calendar = calendars[timeZone.value];
+  byId("chart-dates").replaceChildren(node("span", calendar.format(series[0].start)), node("span", calendar.format(end)));
 }
 
 function renderCatalog() {
   clearCatalogFilters.disabled = catalogSearch.value === "" && catalogCategory.value === "all" && catalogSort.value === "recent";
   copyCatalogLink.disabled = clearCatalogFilters.disabled;
   if (!current || !catalog.open) return;
+  const changed = catalogPagination.setFilters(JSON.stringify([catalogSearch.value, catalogCategory.value, catalogSort.value]));
+  const limit = changed ? catalogPageSize : Math.max(catalogPageSize, catalogList.childElementCount);
   const query = catalogSearch.value.trim().toLowerCase();
   const group = catalogCategory.value;
   const found = [...repositories.values()].filter((repo) =>
     (group === "all" || repo.category === group) && repo.name.toLowerCase().includes(query));
   catalogMatches = selectRepositories(found, catalogSort.value, found.length);
   catalogList.replaceChildren();
-  appendCatalog();
+  appendCatalog(false, limit);
 }
 
 function applyCatalogFilters() {
   const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
+  setCurrentSection("catalog");
   renderCatalog();
   if (!sharedFilterSections.has("catalog")) persistFilterControls("catalog", clearCatalogFilters.disabled);
   syncSaveFilterButton("catalog");
   updateFilterLinks("catalog");
-  if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
+  if (scrolledPastHeading) showSection("catalog", false);
 }
 
-function appendCatalog(moveFocus = false) {
+function appendCatalog(moveFocus = false, limit = catalogPageSize) {
   if (!catalog.open) return;
   const offset = catalogList.childElementCount;
-  const next = catalogMatches.slice(offset, offset + catalogPageSize);
+  const next = catalogMatches.slice(offset, offset + limit);
   catalogList.append(...next.map((repo) => {
     const item = makeRepositoryCard(repo);
     const details = [REPOSITORY_CATEGORIES[repo.category], sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
@@ -560,9 +693,7 @@ function appendCatalog(moveFocus = false) {
   const shown = catalogList.childElementCount;
   const total = catalogMatches.length;
   catalogMore.hidden = shown >= total;
-  catalogMoreObserver?.unobserve(catalogMore);
-  catalogMoreObserver?.takeRecords();
-  if (!catalogMore.hidden) catalogMoreObserver?.observe(catalogMore);
+  syncObserver(catalogMoreObserver, catalogMore, catalogPagination);
   if (!total) catalogStatus.textContent = "No repositories match these filters.";
   else if (shown === total) catalogStatus.textContent = count.format(total) + (total === 1 ? " indexed repository." : " indexed repositories.");
   else catalogStatus.textContent = "Showing " + count.format(shown) + " of " + count.format(total) + " repositories.";
@@ -574,8 +705,33 @@ function renderFreshness() {
   const age = Date.now() - Date.parse(current.scannedAt);
   const delayed = age > SCAN_MINUTES * 2 * 60000 || lastError;
   byId("signal").dataset.state = delayed ? "delayed" : "fresh";
-  byId("scan-state").textContent = lastError ? "Update check failed · showing saved snapshot"
-    : delayed ? "Next GitHub scan delayed" : "Auto-refresh on · GitHub snapshot";
+  const state = byId("scan-state");
+  const message = lastError ? "Update check failed · showing saved snapshot"
+    : delayed ? "Next GitHub scan delayed" : "GitHub snapshot";
+  if (state.textContent !== message) state.textContent = message;
+}
+
+function renderCoverage(coverage) {
+  const details = byId("coverage-details");
+  const target = byId("coverage-limits");
+  const groups = [
+    ["Partial discovery sources", coverage.limitedSourceNames, coverage.limitedSources],
+    ["Repositories at the event sampling limit", coverage.sampledRepositoryNames, coverage.sampledRepositories],
+  ];
+  target.replaceChildren();
+  for (const [label, names, total] of groups) {
+    if (!total) continue;
+    target.append(node("h3", label));
+    if (names?.length) {
+      const list = node("ul");
+      list.append(...names.map((name) => node("li", name)));
+      target.append(list);
+    }
+    if ((names?.length ?? 0) < total) {
+      target.append(node("p", "Details are unavailable for " + count.format(total - (names?.length ?? 0)) + "."));
+    }
+  }
+  details.hidden = !target.childElementCount;
 }
 
 function applySnapshot(feed) {
@@ -601,11 +757,13 @@ function applySnapshot(feed) {
     feed.coverage.sampledRepositories ? feed.coverage.sampledRepositories + " repositories reached the event sampling limit." : "",
     feed.events.length === MAX_EVENTS ? "The feed reached its " + MAX_EVENTS + "-event display limit." : "",
   ].filter(Boolean).join(" ");
+  renderCoverage(feed.coverage);
   renderFreshness();
-  renderChart();
+  const initialSection = firstSnapshot && readFilterLink().section;
+  if (initialSection === "catalog" || initialSection === "coverage") suspendAutoLoad();
   renderEvents();
   renderCatalog();
-  if (firstSnapshot && catalog.open && readFilterLink().section === "catalog") catalog.scrollIntoView({ block: "start" });
+  if (initialSection === "catalog" || initialSection === "coverage") showSection(initialSection, false);
 }
 
 async function loadFeed(manual = false) {
@@ -613,15 +771,24 @@ async function loadFeed(manual = false) {
   loading = true;
   refresh.disabled = true;
   try {
+    const headers = {};
+    if (!manual && feedValidators.etag) headers["If-None-Match"] = feedValidators.etag;
+    else if (!manual && feedValidators.lastModified) headers["If-Modified-Since"] = feedValidators.lastModified;
     const response = await fetch("./feed.json?v=" + Math.floor(Date.now() / poll), {
-      cache: "no-store", signal: AbortSignal.timeout(12000),
+      headers, cache: "no-store", signal: AbortSignal.timeout(12000),
     });
+    if (response.status === 304 && current) {
+      lastError = false;
+      return;
+    }
     if (!response.ok) throw new Error("Snapshot request failed.");
     const feed = parseFeed(await response.json());
+    feedValidators = { etag: response.headers.get("ETag"), lastModified: response.headers.get("Last-Modified") };
     lastError = false;
     if (!current) applySnapshot(feed);
     else if (feed.scannedAt > current.scannedAt && (!queued || feed.scannedAt >= queued.scannedAt)) {
-      if (manual || (events.getBoundingClientRect().top >= 0 && !events.contains(document.activeElement))) applySnapshot(feed);
+      if (manual || (events.getBoundingClientRect().top >= 0 && !activitySection.contains(document.activeElement)
+        && !catalog.contains(document.activeElement))) applySnapshot(feed);
       else {
         const known = new Set(current.events.map((event) => event.id));
         const added = feed.events.filter((event) => !known.has(event.id)).length;
@@ -672,6 +839,10 @@ for (const button of typeButtons) {
 categorySelect.addEventListener("change", () => selectActivityFilters(categorySelect.value, filter));
 typeSelect.addEventListener("change", () => selectActivityFilters(category, typeSelect.value));
 search.addEventListener("input", applyActivityFilters);
+activeMore.addEventListener("click", () => {
+  expandedActive = !expandedActive;
+  renderActiveRepos();
+});
 clearActivityFilters.addEventListener("click", (event) => {
   search.value = "";
   selectActivityFilters("all", "all");
@@ -685,9 +856,12 @@ newEvents.addEventListener("click", () => {
 catalog.addEventListener("toggle", () => {
   if (catalog.open) {
     renderCatalog();
-    if (readFilterLink().section === "catalog") catalog.scrollIntoView({ block: "start" });
+    if (catalog.contains(document.activeElement)) setCurrentSection("catalog");
   } else {
-    catalogMoreObserver?.unobserve(catalogMore);
+    syncObserver(catalogMoreObserver, catalogMore, catalogPagination);
+    if (primaryLinks.some(({ link, section }) => section === "catalog" && link.hasAttribute("aria-current"))) {
+      setCurrentSection("coverage");
+    }
   }
 });
 for (const [key, label] of Object.entries(REPOSITORY_CATEGORIES)) {
@@ -706,6 +880,7 @@ for (const { link, section } of sectionLinks) {
   link.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (link.hash === location.hash) {
+      event.preventDefault();
       showSection(section);
       return;
     }
@@ -739,6 +914,37 @@ window.addEventListener("storage", ({ key }) => {
   }
 });
 refresh.addEventListener("click", () => loadFeed(true));
-document.addEventListener("visibilitychange", () => { if (!document.hidden) loadFeed(); });
-window.setInterval(() => { if (!document.hidden) loadFeed(); }, poll);
+toggleRefresh.addEventListener("click", () => {
+  autoRefresh = !autoRefresh;
+  toggleRefresh.setAttribute("aria-pressed", String(autoRefresh));
+  toggleRefresh.textContent = autoRefresh ? "Auto-refresh on" : "Auto-refresh paused";
+  if (autoRefresh) loadFeed();
+});
+const zoneKey = "momentum-falls.time-zone";
+try {
+  if (localStorage.getItem(zoneKey) === "local") timeZone.value = "local";
+} catch {
+  // Time zone selection remains available without browser storage.
+}
+function updateTimeZoneLabel() {
+  byId("scan-time-label").textContent = "Last GitHub scan · " + (timeZone.value === "utc" ? "UTC" : "local time");
+}
+timeZone.addEventListener("change", () => {
+  try {
+    localStorage.setItem(zoneKey, timeZone.value);
+  } catch {
+    // The selected zone still applies for this visit.
+  }
+  updateTimeZoneLabel();
+  document.querySelectorAll("time[datetime]").forEach(updateTime);
+  if (current) renderChart();
+});
+updateTimeZoneLabel();
+function checkForUpdates() {
+  if (document.hidden) return;
+  document.querySelectorAll("time[data-relative]").forEach(updateTime);
+  if (autoRefresh) loadFeed();
+}
+document.addEventListener("visibilitychange", checkForUpdates);
+window.setInterval(checkForUpdates, poll);
 loadFeed();

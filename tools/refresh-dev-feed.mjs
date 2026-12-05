@@ -129,7 +129,7 @@ async function addCuratedRepositories(curated, candidates, add) {
 
   const batchSize = 40;
   const unavailable = [];
-  let limitedSources = 0;
+  const limitedSourceNames = [];
   console.log("Curated discovery: " + pending.length + " repository lookups in " + Math.ceil(pending.length / batchSize) + " GraphQL batches.");
   for (let start = 0; start < pending.length; start += batchSize) {
     const batch = pending.slice(start, start + batchSize);
@@ -170,16 +170,16 @@ async function addCuratedRepositories(curated, candidates, add) {
       }
     } catch (error) {
       if (error.rateLimited) throw error;
-      limitedSources += 1;
+      limitedSourceNames.push("Curated repository lookup batch " + (start / batchSize + 1));
     }
   }
   if (unavailable.length) console.warn("Unavailable curated repositories (" + unavailable.length + "): " + unavailable.join(", ") + ".");
-  return limitedSources;
+  return limitedSourceNames;
 }
 
 async function discover({ excluded, curated, categoryOf }) {
   const candidates = new Map();
-  let limitedSources = 0;
+  const limitedSourceNames = [];
   function add(item, ecosystem, community, search, fromCuration = false) {
     if (item?.private !== false || item.disabled || typeof item.full_name !== "string"
       || !REPOSITORY_NAME.test(item.full_name) || !Number.isSafeInteger(item.id)) return;
@@ -205,12 +205,12 @@ async function discover({ excluded, curated, categoryOf }) {
         if (!next) break;
         if (page === maxPages) {
           if (priority) throw new Error("The L2 organization listing did not finish.");
-          limitedSources += 1;
+          limitedSourceNames.push("GitHub account: " + login);
         }
       }
     } catch (error) {
       if (priority || error.rateLimited) throw error;
-      limitedSources += 1;
+      limitedSourceNames.push("GitHub account: " + login);
       console.warn("An ecosystem account could not be fully scanned.");
     }
   }
@@ -226,15 +226,15 @@ async function discover({ excluded, curated, categoryOf }) {
         limited ||= data.incomplete_results === true || (page === 4 && next);
         if (!next) break;
       }
-      if (limited) limitedSources += 1;
+      if (limited) limitedSourceNames.push("GitHub search: " + search);
     } catch (error) {
       if (error.rateLimited) throw error;
-      limitedSources += 1;
+      limitedSourceNames.push("GitHub search: " + search);
       console.warn("Repository search could not finish: " + search + ".");
     }
   }
 
-  limitedSources += await addCuratedRepositories(curated, candidates, add);
+  limitedSourceNames.push(...await addCuratedRepositories(curated, candidates, add));
 
   const repositories = [];
   for (const [key, { item, ecosystem, metadata, curated: listed, searches }] of candidates) {
@@ -258,11 +258,11 @@ async function discover({ excluded, curated, categoryOf }) {
   }
   repositories.sort((a, b) => Number(b.priority) - Number(a.priority) || b.activeAt - a.activeAt || a.name.localeCompare(b.name, "en"));
   if (repositories.length < 20) throw new Error("Too few public repositories were discovered.");
-  if (repositories.length > MAX_REPOSITORIES) limitedSources += 1;
+  if (repositories.length > MAX_REPOSITORIES) limitedSourceNames.push("Repository index size limit");
   const indexed = repositories.slice(0, MAX_REPOSITORIES);
   const indexedKeys = new Set(indexed.map((repo) => repo.name.toLowerCase()));
   console.log("Reviewed repositories outside the index: " + [...categoryOf.keys()].filter((key) => !indexedKeys.has(key)).length + ".");
-  return { repositories: indexed, limitedSources };
+  return { repositories: indexed, limitedSourceNames };
 }
 
 function normalizeEvent(item, repo) {
@@ -433,12 +433,12 @@ async function loadLatestReleases(repositories, saved) {
 }
 
 async function collect(saved, curation) {
-  const { repositories, limitedSources } = await discover(curation);
+  const { repositories, limitedSourceNames } = await discover(curation);
   const pending = repositories.slice(0, SCAN_LIMIT);
   const events = new Map();
   let cursor = 0;
   let scanned = 0;
-  let sampledRepositories = 0;
+  const sampledRepositoryNames = [];
   async function worker() {
     while (cursor < pending.length && !rateLimited) {
       const repo = pending[cursor++];
@@ -449,7 +449,7 @@ async function collect(saved, curation) {
           const event = normalizeEvent(item, repo);
           if (event) events.set(event.id, event);
         }
-        if (next && data.every((item) => Date.parse(item.created_at) >= since)) sampledRepositories += 1;
+        if (next && data.every((item) => Date.parse(item.created_at) >= since)) sampledRepositoryNames.push(repo.name);
         scanned += 1;
       } catch (error) {
         if (error.rateLimited) break;
@@ -465,7 +465,14 @@ async function collect(saved, curation) {
   return parseFeed({
     version: 1,
     scannedAt: new Date(checkedAt).toISOString(),
-    coverage: { attempted: pending.length, scanned, limitedSources, sampledRepositories },
+    coverage: {
+      attempted: pending.length,
+      scanned,
+      limitedSources: limitedSourceNames.length,
+      sampledRepositories: sampledRepositoryNames.length,
+      limitedSourceNames,
+      sampledRepositoryNames: sampledRepositoryNames.sort((a, b) => a.localeCompare(b, "en")),
+    },
     repositories: repositories.map(({ name, source, category, fork, archived, description, language, stars, pushedAt }) => ({
       name, source, category, fork, archived, description, language, stars, pushedAt, release: releases.get(name),
     }))
@@ -494,7 +501,7 @@ async function main() {
   if (process.env.GITHUB_ACTIONS === "true") {
     try {
       const response = await fetch(LIVE_FEED + "?previous=" + checkedAt, { redirect: "error", signal: AbortSignal.timeout(8000) });
-      if (response.ok) previous = parseFeed(await boundedJson(response, 800000));
+      if (response.ok) previous = parseFeed(await boundedJson(response, 2 * 1024 * 1024));
       else await response.body?.cancel();
     } catch {
       // The staged seed remains available if no previous publication can be read.

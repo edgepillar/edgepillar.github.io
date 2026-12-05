@@ -1,9 +1,12 @@
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 const files = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
+  ["/robots.txt", ["robots.txt", "text/plain; charset=utf-8"]],
+  ["/sitemap.xml", ["sitemap.xml", "application/xml; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
   ["/script.js", ["script.js", "text/javascript; charset=utf-8"]],
   ["/repository-order.mjs", ["repository-order.mjs", "text/javascript; charset=utf-8"]],
@@ -12,6 +15,8 @@ const files = new Map([
   ["/alien-backdrop.mjs", ["alien-backdrop.mjs", "text/javascript; charset=utf-8"]],
   ["/assets/wordmark.svg", ["assets/wordmark.svg", "image/svg+xml"]],
   ["/assets/favicon.svg", ["assets/favicon.svg", "image/svg+xml"]],
+  ["/assets/apple-touch-icon.png", ["assets/apple-touch-icon.png", "image/png"]],
+  ["/assets/momentum-falls.png", ["assets/momentum-falls.png", "image/png"]],
   ["/dev/", ["dev/index.html", "text/html; charset=utf-8"]],
   ["/dev/index.html", ["dev/index.html", "text/html; charset=utf-8"]],
   ["/dev/styles.css", ["dev/styles.css", "text/css; charset=utf-8"]],
@@ -45,13 +50,22 @@ const server = http.createServer(async (request, response) => {
   }
   try {
     const body = await readFile(new URL(file[0], import.meta.url));
-    response.writeHead(200, {
+    const headers = {
       "Content-Type": file[1],
       "Content-Length": body.byteLength,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
-    });
+    };
+    if (pathname === "/dev/feed.json") {
+      headers.ETag = '"' + createHash("sha256").update(body).digest("hex") + '"';
+      if (request.headers["if-none-match"] === headers.ETag) {
+        response.writeHead(304, { ETag: headers.ETag, "Cache-Control": headers["Cache-Control"] });
+        response.end();
+        return;
+      }
+    }
+    response.writeHead(200, headers);
     response.end(request.method === "HEAD" ? undefined : body);
   } catch {
     response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });

@@ -32,13 +32,13 @@ Open the printed local URL. The server binds only to the loopback interface and 
 
 Deployment target: [edgepillar.com](https://edgepillar.com/).
 
-GitHub Pages publishes updates to `main` through `.github/workflows/pages.yml`. The workflow stages an allowlist of public site files, including the `dev/` dashboard, and refreshes both snapshots in the staged output. Development files, documentation, preview images, and Git metadata are excluded from the deployed artifact. The official GitHub Actions are pinned to commit SHAs. Scheduled runs refresh the published data without creating commits.
+GitHub Pages publishes updates to `main` through `.github/workflows/pages.yml`. Pull requests run dashboard tests and stage the static site. Publication runs also refresh both snapshots in the staged output. The workflow stages an allowlist of public files, including the `dev/` dashboard. Development files, documentation, preview images, and Git metadata are excluded from the deployed artifact. The official GitHub Actions are pinned to commit SHAs. Scheduled runs refresh the published data without creating commits.
 
 ## Zenon development feed
 
 [Momentum Falls](https://edgepillar.com/dev/) displays public GitHub push, pull request, issue, and release events. The collector discovers repositories from public ecosystem accounts and GitHub searches using project names, topics, and Zenon Network phrases. The public repositories of Zeno-L2 and Zenoglyphs-VM are indexed directly and scanned first. It scans up to 450 repositories, samples up to 100 recent public events per repository, and keeps the newest 720 matching events within 14 days. The page exposes index and scan counts, sampling, and source limitations.
 
-GitHub Actions scans on a 30-minute schedule using the workflow token. GitHub may deliver public events with a delay. Visitors fetch the same-origin snapshot every minute while the page is visible. Cards link to the public GitHub commit, PR, or issue and load in batches as visitors approach the end of the list.
+GitHub Actions scans on a 30-minute schedule using the workflow token. GitHub may deliver public events with a delay. While the page is visible and auto-refresh is on, the browser checks the same-origin snapshot every minute using conditional HTTP requests when a validator is available. Activity and repository lists each load up to two automatic batches per filter selection and offer a button for further batches.
 
 The repository index combines owner or repository search with the same eight categories as the activity feed. The index can contain more repositories than the activity scan covers. It sorts by the last GitHub push by default and also offers sorting by total GitHub stars. Matching repositories load in batches as visitors scroll through the index.
 
@@ -48,7 +48,11 @@ The snapshot includes repository handles, timestamps, event types, public refere
 
 The saved `dev/feed.json` also powers the local preview at `/dev/`. To refresh it locally, run `GH_TOKEN="$(gh auth token)" node tools/refresh-dev-feed.mjs` with an authorized GitHub CLI session. The workflow publishes the last valid snapshot when a scan cannot finish.
 
+Run `node --test` to check snapshot parsing, activity filters, chart buckets, pagination, and the dashboard's asset versions.
+
 The activity page self-hosts the Latin variable WOFF2 fonts from [Space Grotesk](https://fontsource.org/fonts/space-grotesk) and [JetBrains Mono](https://fontsource.org/fonts/jetbrains-mono). They come from Fontsource's variable packages at version 5.3.0. The original OFL notices are in `dev/fonts/`.
+
+This site uses GitHub Pages directly. Its document policy uses a CSP meta tag. `frame-ancestors 'none'` requires an HTTP response header, and custom response headers such as `X-Content-Type-Options: nosniff` would need a configurable hosting layer. The local preview sends `X-Content-Type-Options: nosniff`.
 
 ## Public sources
 
