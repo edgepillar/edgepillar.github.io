@@ -24,11 +24,10 @@ const copyCatalogLink = byId("copy-catalog-link");
 const catalogStatus = byId("catalog-status");
 const catalogMore = byId("catalog-more");
 const status = byId("feed-status");
-const activityFilterKey = "momentum-falls.activity-filters";
-const catalogFilterKey = "momentum-falls.catalog-filters";
-const activityFilterControls = { search, category: categorySelect, type: typeSelect };
-const catalogFilterControls = { search: catalogSearch, category: catalogCategory, sort: catalogSort };
-const sectionFilterControls = { activity: activityFilterControls, catalog: catalogFilterControls };
+const filterSections = {
+  activity: { key: "momentum-falls.activity-filters", controls: { search, category: categorySelect, type: typeSelect } },
+  catalog: { key: "momentum-falls.catalog-filters", controls: { search: catalogSearch, category: catalogCategory, sort: catalogSort } },
+};
 const sectionLinks = [...document.querySelectorAll('a[href^="#"]')].map((link) => ({ link, section: link.hash.slice(1) }));
 const typeButtons = [...document.querySelectorAll("[data-filter]")];
 const categoryButtons = new Map();
@@ -50,6 +49,7 @@ let matches = [];
 let catalogMatches = [];
 let loading = false;
 let lastError = false;
+let sharedFilterSections = new Set();
 const moreObserver = observeMore(more, appendEvents);
 const catalogMoreObserver = observeMore(catalogMore, appendCatalog);
 
@@ -64,7 +64,7 @@ function restoreFilterControls(key, controls) {
   } catch {
     // A readable preference can still be applied if migration fails.
   }
-  setFilterValues(controls, saved);
+  return setFilterValues(controls, saved);
 }
 
 function defaultFilterValue(control) {
@@ -88,7 +88,9 @@ function setFilterValues(controls, values) {
   return changed;
 }
 
-function saveFilterControls(key, controls, isDefault) {
+function saveFilterControls(section, isDefault) {
+  if (sharedFilterSections.has(section)) return;
+  const { key, controls } = filterSections[section];
   try {
     if (isDefault) {
       localStorage.removeItem(key);
@@ -107,7 +109,7 @@ function readFilterLink() {
   const params = new URLSearchParams(query);
   // Format 1 carries both sections. Format 2 carries the section named in the anchor.
   const format = params.get("filters");
-  const scope = format === "2" && Object.hasOwn(sectionFilterControls, section) ? section : undefined;
+  const scope = format === "2" && Object.hasOwn(filterSections, section) ? section : undefined;
   return { section, params, scope, allSections: format === "1" };
 }
 
@@ -120,9 +122,31 @@ function restoreLinkedFilters(section, controls, params) {
   return setFilterValues(controls, values);
 }
 
+function restorePageFilters(link, initial = false) {
+  const entrySections = history.state?.sharedFilterSections;
+  if (Array.isArray(entrySections)) {
+    sharedFilterSections = new Set(entrySections);
+  } else if (link.scope) {
+    sharedFilterSections.add(link.scope);
+  } else {
+    sharedFilterSections = new Set(link.allSections ? Object.keys(filterSections) : []);
+  }
+
+  const changedSections = new Set();
+  for (const [section, { key, controls }] of Object.entries(filterSections)) {
+    if (hasLinkedFilters(link, section)) {
+      if (restoreLinkedFilters(section, controls, link.params)) changedSections.add(section);
+    } else if (initial || !link.scope) {
+      sharedFilterSections.delete(section);
+      if (restoreFilterControls(key, controls)) changedSections.add(section);
+    }
+  }
+  return changedSections;
+}
+
 function filterLinkSuffix(scope) {
   const params = new URLSearchParams({ filters: scope ? "2" : "1" });
-  for (const [name, controls] of Object.entries(sectionFilterControls)) {
+  for (const [name, { controls }] of Object.entries(filterSections)) {
     if (scope && name !== scope) continue;
     for (const [field, control] of Object.entries(controls)) {
       if (control.value !== defaultFilterValue(control)) params.set(name + "-" + field, control.value);
@@ -131,13 +155,19 @@ function filterLinkSuffix(scope) {
   return "?" + params.toString();
 }
 
-function updateFilterLinks(section, scoped = false) {
+function filterHistoryState() {
+  // The history entry keeps track of which sections came from a shared link on reload.
+  return { ...history.state, sharedFilterSections: [...sharedFilterSections] };
+}
+
+function updateFilterLinks(section, scoped = sharedFilterSections.size === 1 && sharedFilterSections.has(section)) {
   const suffix = filterLinkSuffix();
   for (const item of sectionLinks) item.link.hash = item.section + suffix;
   const hash = "#" + section + (scoped ? filterLinkSuffix(section) : suffix);
-  if (location.hash !== hash) {
+  const state = filterHistoryState();
+  if (location.hash !== hash || history.state?.sharedFilterSections?.join() !== state.sharedFilterSections.join()) {
     try {
-      history.replaceState(history.state, "", hash);
+      history.replaceState(state, "", hash);
     } catch {
       // The section links still carry the current filters if history updates are restricted.
     }
@@ -180,11 +210,12 @@ function showSection(section) {
 
 function followFilterLink() {
   const link = readFilterLink();
-  if (hasLinkedFilters(link, "activity") && restoreLinkedFilters("activity", activityFilterControls, link.params)) {
+  const changedSections = restorePageFilters(link);
+  if (changedSections.has("activity")) {
     syncActivityFilterButtons();
     renderEvents();
   }
-  if (hasLinkedFilters(link, "catalog") && restoreLinkedFilters("catalog", catalogFilterControls, link.params)) renderCatalog();
+  if (changedSections.has("catalog")) renderCatalog();
   updateFilterLinks(link.section, Boolean(link.scope));
   showSection(link.section);
 }
@@ -308,7 +339,7 @@ function renderEvents() {
 function applyActivityFilters() {
   const scrolledPastHeading = activitySection.getBoundingClientRect().top < 0;
   renderEvents();
-  saveFilterControls(activityFilterKey, activityFilterControls, clearActivityFilters.disabled);
+  saveFilterControls("activity", clearActivityFilters.disabled);
   updateFilterLinks("activity");
   if (scrolledPastHeading) activitySection.scrollIntoView({ block: "start" });
 }
@@ -390,7 +421,7 @@ function renderCatalog() {
 function applyCatalogFilters() {
   const scrolledPastHeading = catalog.getBoundingClientRect().top < 0;
   renderCatalog();
-  saveFilterControls(catalogFilterKey, catalogFilterControls, clearCatalogFilters.disabled);
+  saveFilterControls("catalog", clearCatalogFilters.disabled);
   updateFilterLinks("catalog");
   if (scrolledPastHeading) catalog.scrollIntoView({ block: "start" });
 }
@@ -556,20 +587,21 @@ catalogMore.addEventListener("click", () => appendCatalog(true));
 for (const { link, section } of sectionLinks) {
   link.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (link.hash === location.hash) showSection(section);
+    if (link.hash === location.hash) {
+      showSection(section);
+      return;
+    }
+    try {
+      history.pushState(filterHistoryState(), "", link.hash);
+    } catch {
+      return;
+    }
+    event.preventDefault();
+    followFilterLink();
   });
 }
 const initialFilterLink = readFilterLink();
-if (hasLinkedFilters(initialFilterLink, "activity")) {
-  restoreLinkedFilters("activity", activityFilterControls, initialFilterLink.params);
-} else {
-  restoreFilterControls(activityFilterKey, activityFilterControls);
-}
-if (hasLinkedFilters(initialFilterLink, "catalog")) {
-  restoreLinkedFilters("catalog", catalogFilterControls, initialFilterLink.params);
-} else {
-  restoreFilterControls(catalogFilterKey, catalogFilterControls);
-}
+restorePageFilters(initialFilterLink, true);
 syncActivityFilterButtons();
 renderEvents();
 renderCatalog();
