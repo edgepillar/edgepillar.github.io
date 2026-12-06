@@ -2,8 +2,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const API = "https://api.github.com";
 const RESERVE = { core: 30, search: 1, graphql: 20 };
+// Code search has its own budget of 10 requests a minute. It is optional so the feed scan never depends on it.
+const OPTIONAL_RESERVE = { code_search: 1 };
 const REQUEST_INTERVAL = 200;
-const SEARCH_INTERVAL = 2300;
+const SEARCH_INTERVAL = { search: 2300, code_search: 6500 };
+const BUDGET_REFRESHES = { search: 4, code_search: 16 };
 const MAX_API_BYTES = 8 * 1024 * 1024;
 
 export class ApiError extends Error {
@@ -38,16 +41,16 @@ export async function boundedJson(response, limit = MAX_API_BYTES) {
   }
 }
 
-export async function createGitHubClient(token, { request = fetch, now = Date.now, wait = sleep } = {}) {
+export async function createGitHubClient(token, { request = fetch, now = Date.now, wait = sleep, deadlineMs = 8 * 60000 } = {}) {
   const headers = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "edgepillar-zenon-activity",
     Authorization: "Bearer " + token,
   };
-  const deadline = now() + 8 * 60000;
+  const deadline = now() + deadlineMs;
   let nextRequest = 0;
-  let nextSearch = 0;
+  const nextSearch = { search: 0, code_search: 0 };
   let launchQueue = Promise.resolve();
   let throttled = false;
   const stopped = new Set();
@@ -68,9 +71,13 @@ export async function createGitHubClient(token, { request = fetch, now = Date.no
     }
     const { resources } = await boundedJson(response);
     const budgets = {};
-    for (const bucket of Object.keys(RESERVE)) {
+    for (const bucket of [...Object.keys(RESERVE), ...Object.keys(OPTIONAL_RESERVE)]) {
       const { remaining, reset } = resources?.[bucket] ?? {};
       if (!Number.isSafeInteger(remaining) || remaining < 0 || !Number.isSafeInteger(reset)) {
+        if (Object.hasOwn(OPTIONAL_RESERVE, bucket)) {
+          budgets[bucket] = { remaining: 0, reset: 0 };
+          continue;
+        }
         throw new Error("GitHub did not report the " + bucket + " API budget.");
       }
       budgets[bucket] = { remaining, reset: reset * 1000 };
@@ -80,29 +87,31 @@ export async function createGitHubClient(token, { request = fetch, now = Date.no
 
   const budgets = await readBudgets();
   const initialCoreBudget = budgets.core.remaining;
-  let searchBudgetRefreshes = 0;
+  const budgetRefreshes = { search: 0, code_search: 0 };
 
   async function launch(path, query, etag, bucket) {
-    const delay = Math.max(nextRequest, bucket === "search" ? nextSearch : 0) - now();
+    const delay = Math.max(nextRequest, nextSearch[bucket] ?? 0) - now();
     if (delay > 0) await wait(delay);
     if (throttled || stopped.has(bucket) || now() >= deadline) throw new ApiError(undefined, true);
 
-    // Discovery uses Search serially. Recheck its separate minute budget only after a reset.
-    if (bucket === "search" && budgets.search.remaining <= RESERVE.search && searchBudgetRefreshes < 2) {
-      const resetDelay = budgets.search.reset - now() + 1000;
-      if (resetDelay <= 61000 && now() + Math.max(0, resetDelay) < deadline) {
-        if (resetDelay > 0) await wait(resetDelay);
-        searchBudgetRefreshes += 1;
-        budgets.search = (await readBudgets()).search;
-      }
+    // Discovery uses each Search bucket serially. Recheck its separate minute budget only after a reset.
+    // GitHub can still report the old window during the reset second, so wait past it and read again if needed.
+    const reserve = RESERVE[bucket] ?? OPTIONAL_RESERVE[bucket];
+    while (Object.hasOwn(BUDGET_REFRESHES, bucket) && budgets[bucket].reset && budgets[bucket].remaining <= reserve
+      && budgetRefreshes[bucket] < BUDGET_REFRESHES[bucket]) {
+      const resetDelay = budgets[bucket].reset - now() + 2000;
+      if (resetDelay > 62000 || now() + Math.max(0, resetDelay) >= deadline) break;
+      if (resetDelay > 0) await wait(resetDelay);
+      budgetRefreshes[bucket] += 1;
+      budgets[bucket] = (await readBudgets())[bucket];
     }
 
     const budget = budgets[bucket];
-    if (budget.remaining <= RESERVE[bucket]) throw new ApiError(undefined, true);
+    if (budget.remaining <= reserve) throw new ApiError(undefined, true);
     // Reserve before sending, including requests that might return a free 304.
     budget.remaining -= 1;
     nextRequest = now() + REQUEST_INTERVAL;
-    if (bucket === "search") nextSearch = now() + SEARCH_INTERVAL;
+    if (Object.hasOwn(SEARCH_INTERVAL, bucket)) nextSearch[bucket] = now() + SEARCH_INTERVAL[bucket];
     const requestHeaders = { ...headers };
     if (etag) requestHeaders["If-None-Match"] = etag;
     if (query) requestHeaders["Content-Type"] = "application/json";
@@ -115,7 +124,7 @@ export async function createGitHubClient(token, { request = fetch, now = Date.no
   }
 
   async function github(path, query, etag) {
-    const bucket = query ? "graphql" : path.startsWith("/search/") ? "search" : "core";
+    const bucket = query ? "graphql" : path.startsWith("/search/code") ? "code_search" : path.startsWith("/search/") ? "search" : "core";
     const ready = launchQueue.then(() => launch(path, query, etag, bucket));
     // Space actual request starts while allowing earlier requests to finish in parallel.
     launchQueue = ready.then(() => {}, () => {});
@@ -140,7 +149,7 @@ export async function createGitHubClient(token, { request = fetch, now = Date.no
         || (response.status === 429 && remaining !== "0");
       if (remaining === "0") stopped.add(bucket);
       const limited = throttled || stopped.has(bucket) || /rate limit/i.test(rateError);
-      if (limited && bucket !== "search") stopped.add(bucket);
+      if (limited && !Object.hasOwn(SEARCH_INTERVAL, bucket)) stopped.add(bucket);
       throw new ApiError(response.status, limited, response.status >= 500);
     }
     const data = await boundedJson(response);

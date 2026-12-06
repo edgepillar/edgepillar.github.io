@@ -1,0 +1,40 @@
+name: Propose repository candidates
+
+# Finds Zenon repositories that the feed scan cannot identify on its own and proposes them for review.
+# GitHub starts scheduled runs late and irregularly, so the job does not depend on when it runs.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report candidates without updating a branch or pull request
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: repository-candidates
+  cancel-in-progress: false
+
+jobs:
+  candidates:
+    name: Find repository candidates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test the collectors
+        run: node --test
+      - name: Find and propose candidates
+        env:
+          GH_TOKEN: ${{ secrets.ZENON_DISCOVERY_TOKEN || secrets.ZENON_FEED_TOKEN || github.token }}
+          GH_WRITE_TOKEN: ${{ github.token }}
+          DRY_RUN_FLAG: ${{ inputs.dry_run == true && '--dry-run' || '' }}
+        run: node tools/discover-repository-candidates.mjs --publish $DRY_RUN_FLAG

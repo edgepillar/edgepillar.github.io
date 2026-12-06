@@ -19,14 +19,14 @@ export function needsKeepaliveCommit(lastCommitDate, now, thresholdDays = DEFAUL
   return Number.isFinite(age) && age >= thresholdDays * DAY_MS;
 }
 
-export function createApi(token, request = fetch) {
+export function createApi(token, request = fetch, userAgent = "edgepillar-workflow-keepalive") {
   return async function api(method, path, body) {
     const response = await request(API + path, {
       method,
       headers: {
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "edgepillar-workflow-keepalive",
+        "User-Agent": userAgent,
         Authorization: "Bearer " + token,
         ...(body ? { "Content-Type": "application/json" } : {}),
       },

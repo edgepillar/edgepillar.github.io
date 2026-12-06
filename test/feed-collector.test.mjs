@@ -124,3 +124,82 @@ test("early wake-ups skip a recent full-scope feed and old scoped feeds bootstra
   assert.equal(scanIsDue({ ...previous, volume: undefined }, checkedAt), true);
   assert.equal(scanIsDue(undefined, checkedAt), true);
 });
+
+function searchClient({ codeSearch, deadlineMs }) {
+  let now = checkedAt;
+  const starts = [];
+  const client = createGitHubClient("fixture-token", {
+    deadlineMs,
+    now: () => now,
+    wait: async (ms) => { now += ms; },
+    request: async (url) => {
+      const reset = (checkedAt + minute) / 1000;
+      if (url.endsWith("/rate_limit")) {
+        return Response.json({ resources: {
+          core: { remaining: 5000, reset }, search: { remaining: 30, reset }, graphql: { remaining: 5000, reset },
+          ...(codeSearch ? { code_search: { remaining: 10, reset } } : {}),
+        } });
+      }
+      starts.push({ path: new URL(url).pathname, at: now });
+      return Response.json({ items: [] });
+    },
+  });
+  return { client, starts };
+}
+
+test("code search uses its own optional budget and spacing", async () => {
+  const { client: pending, starts } = searchClient({ codeSearch: true });
+  const client = await pending;
+  await client.github("/search/code?q=a");
+  await client.github("/search/code?q=b");
+  await client.github("/search/repositories?q=c");
+  const [first, second, repositories] = starts;
+  assert.ok(second.at - first.at >= 6500);
+  assert.ok(repositories.at - second.at < 6500);
+
+  const { client: missing } = searchClient({ codeSearch: false });
+  const withoutCode = await missing;
+  await assert.rejects(withoutCode.github("/search/code?q=a"), (error) => error instanceof ApiError && error.rateLimited);
+  await withoutCode.github("/search/repositories?q=c");
+});
+
+test("a longer deadline lets slow jobs keep requesting", async () => {
+  async function run(deadlineMs) {
+    const client = await searchClient({ codeSearch: true, deadlineMs }).client;
+    for (let index = 0; index < 80; index += 1) await client.github("/search/code?q=" + index);
+  }
+  // Eighty code searches at 6.5-second spacing take about 8.7 minutes.
+  await assert.rejects(run(undefined), (error) => error instanceof ApiError && error.rateLimited);
+  await run(20 * minute);
+});
+
+test("a budget that still shows the old window at its reset is read again", async () => {
+  let now = checkedAt;
+  let remaining = 10;
+  let windowEnd = checkedAt + minute;
+  let budgetReads = 0;
+  const client = await createGitHubClient("fixture-token", {
+    deadlineMs: 20 * minute,
+    now: () => now,
+    wait: async (ms) => { now += ms; },
+    request: async (url) => {
+      if (url.endsWith("/rate_limit")) {
+        budgetReads += 1;
+        // The first read after the reset still reports the old window, as GitHub does during the reset second.
+        if (budgetReads > 2 && now >= windowEnd) {
+          remaining = 10;
+          windowEnd = now + minute;
+        }
+        const reset = Math.floor(windowEnd / 1000);
+        return Response.json({ resources: {
+          core: { remaining: 5000, reset }, search: { remaining: 30, reset }, graphql: { remaining: 5000, reset },
+          code_search: { remaining, reset },
+        } });
+      }
+      remaining -= 1;
+      return Response.json({ items: [] }, { headers: { "x-ratelimit-remaining": String(remaining), "x-ratelimit-reset": String(Math.floor(windowEnd / 1000)) } });
+    },
+  });
+  for (let index = 0; index < 12; index += 1) await client.github("/search/code?q=" + index);
+  assert.ok(budgetReads >= 3);
+});
