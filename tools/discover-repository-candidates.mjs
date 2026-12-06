@@ -87,7 +87,12 @@ export function suggestCategory(meta, categoryOf, feedCategories) {
   return repositoryCategory(meta.nameWithOwner, meta.description);
 }
 
-const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase(), "en");
+// Match the curation file's existing order: lowercase names compared by code unit, so "-" sorts before "_".
+export function byName(a, b) {
+  const left = a.toLowerCase();
+  const right = b.toLowerCase();
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 
 export function applyCandidates(data, added) {
   const next = structuredClone(data);
