@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  BOT_LOGIN, CANDIDATE_BRANCH, applyCandidates, candidateSetHash, findCandidates, parseCandidateBlock, planPullRequestUpdate,
+  BOT_LOGIN, CANDIDATE_BRANCH, applyCandidates, byName, candidateSetHash, findCandidates, parseCandidateBlock, planPullRequestUpdate,
   publishCandidates, renderReport, riskFlags, suggestCategory, suppressedCandidates,
 } from "../tools/discover-repository-candidates.mjs";
 import { validateCuration } from "../tools/repository-discovery.mjs";
@@ -71,6 +72,17 @@ test("added candidates are sorted into the curation file and validated", () => {
   assert.deepEqual(next.categories.data, ["b/explorer", "C/zenon-scan"]);
   assert.deepEqual(data.include, ["b/explorer"]);
   assert.throws(() => applyCandidates(data, [{ name: "b/explorer", category: "tools" }]), /Duplicate|conflicting/);
+});
+
+test("adding a candidate to the real curation file changes only the added lines", () => {
+  const text = readFileSync(new URL("../tools/zenon-repository-curation.json", import.meta.url), "utf8");
+  const name = "example-owner/zenon-candidate";
+  const next = JSON.stringify(applyCandidates(JSON.parse(text), [{ name, category: "ecosystem" }]), null, 2) + "\n";
+  const lines = (value) => value.split("\n").map((line) => line.replace(/,$/, ""));
+  const after = lines(next);
+  assert.equal(after.filter((line) => line.includes(name)).length, 2);
+  assert.deepEqual(after.filter((line) => !line.includes(name)), lines(text));
+  assert.deepEqual(["a/zenon_archive", "a/zenon-x", "A/b"].sort(byName), ["A/b", "a/zenon-x", "a/zenon_archive"]);
 });
 
 test("an open candidate pull request is never overwritten when it has manual edits", () => {
