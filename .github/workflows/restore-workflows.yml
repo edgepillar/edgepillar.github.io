@@ -1,0 +1,31 @@
+name: Restore scheduled workflows
+
+# This workflow has no schedule, so GitHub never disables it for inactivity.
+# Each push to main re-enables workflows that GitHub disabled for inactivity.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: restore-workflows
+  cancel-in-progress: true
+
+jobs:
+  restore:
+    name: Re-enable workflows disabled for inactivity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Re-enable workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/keep-workflows-active.mjs --reenable
