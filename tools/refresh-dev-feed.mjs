@@ -258,8 +258,9 @@ async function main() {
       ({ feed, records } = await collect([staged, previous], curation, checkedAt));
     } catch (error) {
       if (!onActions || !fallback) throw error;
-      if (error instanceof ApiError) console.warn(error.message);
-      console.warn("::warning::GitHub scan could not finish. Keeping the latest snapshot compatible with repository curation.");
+      // Name the cause so a rejected snapshot is not mistaken for a GitHub outage. Only short messages without paths are shown.
+      const reason = error instanceof Error && /^[\w ,.:'-]{1,120}$/.test(error.message) ? error.message : "unexpected error";
+      console.warn("::warning::GitHub scan could not finish (" + reason + "). Keeping the latest snapshot compatible with repository curation.");
       if (scheduled) return;
     }
   } else {

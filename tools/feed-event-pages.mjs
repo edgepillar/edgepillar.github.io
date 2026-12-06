@@ -1,11 +1,10 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { MAX_REPOSITORIES, REPOSITORY_NAME, SCAN_MINUTES, VOLUME_DAYS } from "../dev/feed-model.mjs";
+import { MAX_REPOSITORIES, MAX_REPOSITORY_EVENTS, REPOSITORY_NAME, SCAN_MINUTES, VOLUME_DAYS } from "../dev/feed-model.mjs";
 import { ApiError } from "./feed-github.mjs";
 
 const PAGE_SIZE = 100;
-// GitHub serves at most 300 events per repository, so three pages of 100.
-export const MAX_EVENT_PAGES = 3;
+export const MAX_EVENT_PAGES = MAX_REPOSITORY_EVENTS / PAGE_SIZE;
 const WORKERS = 5;
 const MAX_CACHE_BYTES = 48 * 1024 * 1024;
 const CACHE_VERSION = 2;

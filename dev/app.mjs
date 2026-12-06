@@ -1,11 +1,11 @@
 import {
   EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, VOLUME_RANGES,
   activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
-} from "./feed-model.mjs?v=62631ac6f0b7";
+} from "./feed-model.mjs?v=2d50accacd94";
 import {
   SNAPSHOT_DELAYED_HOURS, appendFormattedRepoName, fetchSnapshot, formatScanTime, isSnapshotDelayed,
 } from "./view-helpers.mjs?v=f5342bb9062c";
-import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=ead9ebc89c0a";
+import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=9f3f339c4d6f";
 import { selectRepositories } from "../repository-order.mjs?v=18716471f2ec";
 
 const byId = (id) => document.getElementById(id);

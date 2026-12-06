@@ -2,6 +2,8 @@ export const SCAN_MINUTES = 30;
 export const WINDOW_DAYS = 14;
 export const MAX_REPOSITORIES = 1000;
 export const MAX_EVENTS = 1500;
+// GitHub serves at most 300 public events per repository, and all of them can fall inside the volume window.
+export const MAX_REPOSITORY_EVENTS = 300;
 export const EVENT_LABELS = Object.freeze({
   push: { pushed: "Changes pushed" },
   pull: { opened: "Pull request opened", reopened: "Pull request reopened", merged: "Pull request merged", closed: "Pull request closed" },
@@ -186,7 +188,7 @@ export function parseFeed(feed) {
       const key = repo * VOLUME_DAYS * 4 + slot;
       const total = counts.reduce((sum, value) => sum + value, 0);
       totals[repo] += total;
-      if (!total || totals[repo] > 100 || slots.has(key)) throw new Error("Invalid event volume bucket.");
+      if (!total || totals[repo] > MAX_REPOSITORY_EVENTS || slots.has(key)) throw new Error("Invalid event volume bucket.");
       slots.add(key);
     }
     snapshot.volume = feed.volume;
