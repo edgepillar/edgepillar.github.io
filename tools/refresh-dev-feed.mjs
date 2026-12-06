@@ -181,11 +181,12 @@ async function collect(saved, curation, checkedAt) {
   const { repositories, limitedSourceNames } = await discover(curation, client.github);
   const cached = await readEventPages(cachePath);
   const since = checkedAt - VOLUME_DAYS * 86400000;
-  const { pages, events, sampledRepositoryNames, scanned, revalidated, interrupted } = await scanEventPages(
+  const { pages, events, sampledRepositoryNames, scanned, revalidated, extraPages, interrupted } = await scanEventPages(
     repositories, cached, client.github, (item, repo) => normalizeEvent(item, repo, since), checkedAt,
   );
   if (await saveEventPages(cachePath, pages)) await setOutput("cache_updated", "true");
-  console.log("Event coverage: " + scanned + "/" + repositories.length + ", including " + revalidated + " ETag revalidations.");
+  console.log("Event coverage: " + scanned + "/" + repositories.length + ", including " + revalidated + " ETag revalidations"
+    + " and " + extraPages + " older event pages for busy repositories.");
   console.log("REST core budget used or reserved: " + client.coreSpent() + "; available: " + client.coreRemaining() + ".");
   if (interrupted || scanned < Math.ceil(repositories.length * 0.98)) {
     throw new Error("GitHub activity scan was interrupted.");

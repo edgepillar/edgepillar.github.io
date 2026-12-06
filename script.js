@@ -1,7 +1,7 @@
 "use strict";
 
 import { repositorySnapshot } from "./repositories-data.mjs";
-import { describeRepository, formatRepositoryDate, repositoryMetadata, selectRepositories } from "./repository-order.mjs";
+import { describeRepository, formatRepositoryDate, repositoryMetadata, selectFeaturedRepositories } from "./repository-order.mjs";
 import { donationAddresses } from "./donation-addresses.mjs";
 import { createAlienBackdrop } from "./alien-backdrop.mjs";
 
@@ -68,7 +68,7 @@ const repositoryList = document.querySelector("#repository-list");
 const repositorySort = document.querySelector(".repository-sort");
 if (repositoryList && repositorySort) {
   function showRepositories(mode) {
-    const projects = selectRepositories(repositorySnapshot.repositories, mode);
+    const projects = selectFeaturedRepositories(repositorySnapshot.repositories, mode);
     const element = (tag, className, text) => {
       const node = document.createElement(tag);
       node.className = className;

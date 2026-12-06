@@ -34,7 +34,7 @@
   font-family: var(--sans);
 }
 * { box-sizing: border-box; }
-:root, .categories, .sidebar { scrollbar-color: var(--scroll-thumb) transparent; scrollbar-width: thin; }
+:root, .sidebar { scrollbar-color: var(--scroll-thumb) transparent; scrollbar-width: thin; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { border-radius: 1rem; background: var(--scroll-thumb); }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -120,9 +120,8 @@ h1 { margin: 0; font: 700 clamp(2.45rem, 5vw, 3.65rem)/1.05 var(--sans); letter-
 #activity-heading { scroll-margin-top: var(--controls-offset); }
 #coverage-heading { width: fit-content; }
 .activity-filters { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .3rem .65rem; margin-bottom: .85rem; padding: .35rem .5rem .45rem; border-radius: 0 0 .65rem .65rem; }
-.category-strip { position: relative; min-width: 0; grid-column: 1 / -1; }
-.category-strip[data-overflow-right]::after { content: ""; position: absolute; top: 1px; right: 1px; bottom: 7px; width: 1.6rem; border-radius: 0 1.7rem 1.7rem 0; background: linear-gradient(to right, transparent, var(--panel)); pointer-events: none; }
-.activity-filters .categories { flex-wrap: nowrap; overflow-x: auto; padding: .25rem .35rem; }
+.category-strip { min-width: 0; grid-column: 1 / -1; }
+.activity-filters .categories { row-gap: .1rem; padding: .25rem .35rem; border-radius: 1.2rem; }
 .activity-filters .activity-select { display: none; }
 .types { display: flex; flex-wrap: wrap; gap: .15rem; padding: .18rem; border: 1px solid var(--border); border-radius: 1.7rem; background: var(--panel); }
 .types button { border: 1px solid transparent; border-radius: 1.4rem; padding-inline: .75rem; background: transparent; color: var(--muted); font-size: .86rem; white-space: nowrap; }
@@ -218,6 +217,7 @@ h1 { margin: 0; font: 700 clamp(2.45rem, 5vw, 3.65rem)/1.05 var(--sans); letter-
 .activity-chart { margin: 0; padding: .75rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--panel); }
 figcaption, .chart-dates { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; }
 figcaption { font-weight: 650; }
+figcaption h2 { margin: 0; font: inherit; }
 .chart-window select, .chart-dates { color: var(--muted); font: .73rem var(--mono); }
 .chart-window select { min-height: 2.25rem; }
 .chart:not([hidden]) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; height: 5.25rem; margin-top: .85rem; padding-bottom: 3px; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to top, #8697892e 0 1px, transparent 1px 25%); }
@@ -258,7 +258,6 @@ figcaption { font-weight: 650; }
   .sidebar .repo-card-heading { align-items: center; gap: .15rem .4rem; }
   .sidebar :is(.repo-filter, .repo-external, .active-more) { min-height: 34px; padding-block: .2rem; }
   .sidebar .repo-external { min-width: 34px; }
-  #activity:has(#activity-shared-filter-actions:not([hidden])) { --controls-offset: 11.5rem; }
   #catalog:has(#catalog-shared-filter-actions:not([hidden])) { --controls-offset: 10rem; }
   .activity-filters .toolbar-search { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
   .activity-filters .toolbar-actions { display: contents; }
@@ -277,6 +276,7 @@ figcaption { font-weight: 650; }
   .shared-filter-actions .toolbar-action { padding-inline: .25rem; font-size: .8rem; }
 }
 @media (max-width: 760px), (pointer: coarse) {
+  .catalog-list .repo-link { display: inline-flex; align-items: center; min-height: 44px; }
   .release-tag { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; position: relative; isolation: isolate; background: transparent; }
   .release-tag::before { content: ""; position: absolute; z-index: -1; inset: 10px 0; border-radius: inherit; background: var(--release-bg); }
 }
@@ -296,6 +296,7 @@ figcaption { font-weight: 650; }
   .toolbar-action { padding-inline: .45rem; }
   .copy-link { min-width: 5rem; }
   .catalog-list { grid-template-columns: 1fr; }
+  .activity-filters, .catalog-controls { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }

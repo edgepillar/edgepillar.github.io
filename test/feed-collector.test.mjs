@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scanEventPages, scanIsDue } from "../tools/feed-event-pages.mjs";
+import { MAX_EVENT_PAGES, scanEventPages, scanIsDue } from "../tools/feed-event-pages.mjs";
 import { ApiError, createGitHubClient } from "../tools/feed-github.mjs";
 
 const minute = 60000;
@@ -34,9 +34,10 @@ function fakeGitHub({ remaining, eventPage }) {
         calls += 1;
         starts.push(now);
         const { pathname, search } = new URL(url);
-        assert.equal(search, "?per_page=100");
+        assert.match(search, /^\?per_page=100(?:&page=[23])?$/);
         const id = Number(pathname.match(/repository-(\d+)\/events$/)[1]);
-        const page = eventPage(id, options.headers["If-None-Match"], calls);
+        const number = Number(new URLSearchParams(search).get("page") || 1);
+        const page = eventPage(id, options.headers["If-None-Match"], number);
         if (page.status !== 304) core -= 1;
         return new Response(page.body, {
           status: page.status,
@@ -47,13 +48,26 @@ function fakeGitHub({ remaining, eventPage }) {
   };
 }
 
-function eventPage(id, etag) {
+const nextLink = { link: '<https://api.github.com/next>; rel="next"' };
+
+// A full page of events for one repository, each `age` milliseconds before the scan.
+function fullPage(id, number, age, headers = {}) {
+  const at = new Date(checkedAt - age).toISOString();
+  const body = Array.from({ length: 100 }, (_, index) => ({
+    id: id + "-" + number + "-" + index, repo: repositories[id - 1].name, at, created_at: at,
+  }));
+  return { status: 200, headers, body: JSON.stringify(body) };
+}
+
+// Repository 744 is busy: GitHub returns its 300-event maximum, all inside the volume window.
+function eventPage(id, etag, number = 1) {
   const expected = '"page-' + id + '"';
-  if (etag === expected) return { status: 304 };
+  if (number === 1 && etag === expected) return { status: 304 };
+  if (id === 744) return fullPage(id, number, number * minute, number === 1 ? { etag: expected, ...nextLink } : number < 3 ? nextLink : {});
   const at = new Date(checkedAt - minute).toISOString();
   return {
     status: 200,
-    headers: { etag: expected, ...(id === 744 ? { link: '<https://api.github.com/next>; rel="next"' } : {}) },
+    headers: { etag: expected },
     body: JSON.stringify([{ id: String(id), repo: repositories[id - 1].name, at, created_at: at }]),
   };
 }
@@ -63,10 +77,11 @@ test("the collector scans 744 cold pages and revalidates all 744 under a smaller
   const first = await cold.client;
   const bootstrap = await scanEventPages(repositories, new Map(), first.github, (event) => event, checkedAt);
   assert.equal(bootstrap.scanned, 744);
-  assert.equal(bootstrap.events.size, 744);
+  assert.equal(bootstrap.events.size, 743 + 100 * MAX_EVENT_PAGES);
   assert.equal(bootstrap.revalidated, 0);
-  assert.equal(cold.calls, 744);
-  assert.equal(first.coreRemaining(), 256);
+  assert.equal(bootstrap.extraPages, MAX_EVENT_PAGES - 1);
+  assert.equal(cold.calls, 744 + MAX_EVENT_PAGES - 1);
+  assert.equal(first.coreRemaining(), 256 - (MAX_EVENT_PAGES - 1));
   assert.deepEqual(bootstrap.sampledRepositoryNames, ["owner/repository-744"]);
   assert.ok(cold.starts.every((start, index, starts) => index === 0 || start - starts[index - 1] >= 200));
 
@@ -75,6 +90,7 @@ test("the collector scans 744 cold pages and revalidates all 744 under a smaller
   const repeated = await scanEventPages(repositories, bootstrap.pages, second.github, () => assert.fail(), checkedAt + 30 * minute);
   assert.equal(repeated.scanned, 744);
   assert.equal(repeated.revalidated, 744);
+  assert.equal(repeated.extraPages, 0);
   assert.equal(warm.calls, 744);
   assert.equal(second.coreSpent(), 0);
   assert.deepEqual(repeated.events, bootstrap.events);
@@ -83,6 +99,36 @@ test("the collector scans 744 cold pages and revalidates all 744 under a smaller
   const expired = await scanEventPages(repositories, repeated.pages, second.github, () => assert.fail(), checkedAt + 30 * 1440 * minute);
   assert.equal(expired.events.size, 0);
   assert.equal(expired.sampledRepositoryNames.length, 0);
+});
+
+test("busy repositories stop reading older pages once the volume window is covered", async () => {
+  const day = 1440 * minute;
+  const pages = {
+    1: fullPage(1, 1, minute, { etag: '"page-1"', ...nextLink }),
+    2: fullPage(1, 2, 40 * day, nextLink),
+  };
+  const api = fakeGitHub({ remaining: 100, eventPage: (id, etag, number) => pages[number] });
+  const client = await api.client;
+  const result = await scanEventPages(repositories.slice(0, 1), new Map(), client.github, (event) => event, checkedAt);
+  assert.equal(api.calls, 2);
+  assert.equal(result.extraPages, 1);
+  assert.equal(result.events.size, 100);
+  assert.deepEqual(result.sampledRepositoryNames, []);
+  assert.equal(result.pages.get("owner/repository-1").events.length, 200);
+});
+
+test("a busy repository whose older page fails keeps its first page and is fetched again next time", async () => {
+  const api = fakeGitHub({
+    remaining: 100,
+    eventPage: (id, etag, number) => number === 1 ? fullPage(1, 1, minute, { etag: '"page-1"', ...nextLink }) : { status: 502 },
+  });
+  const client = await api.client;
+  const result = await scanEventPages(repositories.slice(0, 1), new Map(), client.github, (event) => event, checkedAt);
+  assert.equal(result.scanned, 1);
+  assert.equal(result.interrupted, false);
+  assert.equal(result.events.size, 100);
+  assert.deepEqual(result.sampledRepositoryNames, ["owner/repository-1"]);
+  assert.equal(result.pages.has("owner/repository-1"), false);
 });
 
 test("the collector stops before spending its reserve and retains completed pages", async () => {
