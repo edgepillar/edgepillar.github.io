@@ -5,6 +5,7 @@ import {
   publishCandidates, renderReport, riskFlags, suggestCategory, suppressedCandidates,
 } from "../tools/discover-repository-candidates.mjs";
 import { validateCuration } from "../tools/repository-discovery.mjs";
+import { ApiError } from "../tools/feed-github.mjs";
 
 const DAY = 86400000;
 const NOW = Date.parse("2026-12-06T12:00:00Z");
@@ -223,4 +224,39 @@ test("candidate discovery combines forks, code search and the guard while hiding
   const report = renderReport(result);
   assert.ok(!report.includes("secret-tool"));
   assert.ok(!report.includes("old/closed"));
+});
+
+test("a rate-limited code search ends only that source", async () => {
+  const ecosystem = Array.from({ length: 22 }, (_, index) => ({
+    id: 8000 + index, full_name: "zenon-network/project-" + index, private: false, fork: false, topics: [],
+    pushed_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+  }));
+  async function github(path, query) {
+    if (query) {
+      const data = {};
+      for (const [, alias, owner, name] of query.matchAll(/(r\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)/g)) {
+        const key = (owner + "/" + name).toLowerCase();
+        if (query.includes("forks(")) {
+          data[alias] = { forks: { nodes: key === "zenon-network/project-0" ? [{ nameWithOwner: "someone/project-0" }] : [], pageInfo: { hasNextPage: false } } };
+        } else data[alias] = key === "someone/project-0" ? meta("someone/project-0", { isFork: true, parent: { nameWithOwner: "zenon-network/project-0" } }) : null;
+      }
+      return { data: { data } };
+    }
+    const account = /^\/(?:users|orgs)\/([^/]+)\/repos/.exec(path);
+    if (account) return { data: account[1] === "zenon-network" ? ecosystem : [], next: false };
+    if (path.startsWith("/search/repositories?")) return { data: { total_count: 0, incomplete_results: false, items: [] }, next: false };
+    throw new Error("The main client must not run code search: " + path);
+  }
+  let codeRequests = 0;
+  async function codeGithub() {
+    codeRequests += 1;
+    if (codeRequests > 1) throw new ApiError(429, true);
+    return { data: { items: [] }, next: false };
+  }
+  const feed = { repositories: ecosystem.map((repo) => ({ name: repo.full_name, category: "core" })) };
+  const result = await findCandidates({ github, codeGithub, curation: validateCuration(curationData()), feed, now: NOW });
+  assert.equal(result.codeSearch, "partial");
+  assert.equal(codeRequests, 2);
+  assert.deepEqual(result.added.map(({ name, category }) => [name, category]), [["someone/project-0", "core"]]);
+  assert.match(renderReport(result), /Code search stopped early/);
 });

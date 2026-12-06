@@ -229,12 +229,10 @@ async function collectCode(github, known, candidate) {
       try {
         result = await github("/search/code?" + new URLSearchParams({ q: marker, per_page: 100, page }));
       } catch (error) {
-        if (!(error instanceof ApiError) || error.status === 429 || error.retryable) throw error;
-        // A token that cannot use code search, or a missing code search budget, skips this source.
-        if (error.rateLimited && error.status === undefined || [401, 403, 422].includes(error.status)) {
-          return { available: answered ? "partial" : false, privateNames };
-        }
-        throw error;
+        if (!(error instanceof ApiError)) throw error;
+        // Code search is a supplementary source on its own client: a refusal or rate limit ends only this source.
+        console.warn("Code search stopped after " + answered + " requests: " + error.message);
+        return { available: answered ? "partial" : false, privateNames };
       }
       answered += 1;
       const items = Array.isArray(result.data?.items) ? result.data.items : [];
@@ -271,7 +269,15 @@ async function loadMetadata(github, names) {
   return metadata;
 }
 
-export async function findCandidates({ github, curation, feed, closedPulls = [], now = Date.now() }) {
+async function phase(name, run) {
+  try {
+    return await run();
+  } catch (error) {
+    throw new Error(name + " failed: " + (error.message || "unknown error"), { cause: error });
+  }
+}
+
+export async function findCandidates({ github, codeGithub = github, curation, feed, closedPulls = [], now = Date.now() }) {
   const feedCategories = new Map((feed?.repositories ?? []).map((repo) => [String(repo.name).toLowerCase(), repo.category]));
   const indexedNames = (feed?.repositories ?? []).map((repo) => repo.name).filter((name) => REPOSITORY_NAME.test(name));
   const known = new Set([...feedCategories.keys(), ...curation.reviewed, ...curation.excluded]);
@@ -282,14 +288,14 @@ export async function findCandidates({ github, curation, feed, closedPulls = [],
     return found.get(key);
   }
 
-  const discovery = await discover(curation, github);
+  const discovery = await phase("Discovery", () => discover(curation, github));
   for (const { name, reasons } of discovery.held) {
     const entry = candidate(name);
     entry.sources.add("held");
     entry.heldReasons = reasons;
   }
-  await collectForks(github, indexedNames, known, candidate);
-  const code = await collectCode(github, known, candidate);
+  await phase("Fork walk", () => collectForks(github, indexedNames, known, candidate));
+  const code = await phase("Code search", () => collectCode(codeGithub, known, candidate));
 
   const counts = { forks: 0, code: 0, held: 0 };
   for (const entry of found.values()) {
@@ -299,7 +305,7 @@ export async function findCandidates({ github, curation, feed, closedPulls = [],
   }
   const suppressedNames = suppressedCandidates(closedPulls, now);
   const names = [...found.values()].map((entry) => entry.name).filter((name) => !suppressedNames.has(name.toLowerCase()));
-  const metadata = await loadMetadata(github, names);
+  const metadata = await phase("Candidate metadata", () => loadMetadata(github, names));
 
   const privateNames = new Set(code.privateNames);
   const accepted = [];
@@ -430,8 +436,10 @@ async function main() {
   const curation = await loadCuration(CURATION_URL);
   const data = JSON.parse(await readFile(CURATION_URL, "utf8"));
   const feed = await readFeed();
-  const closedPulls = await readClosedPulls(client.github, repository);
-  const result = await findCandidates({ github: client.github, curation, feed, closedPulls });
+  // Code search gets its own client, so its rate limits cannot stop the other sources.
+  const codeClient = await createGitHubClient(token, { deadlineMs: 20 * 60000 });
+  const closedPulls = await phase("Reading closed candidate pull requests", () => readClosedPulls(client.github, repository));
+  const result = await findCandidates({ github: client.github, codeGithub: codeClient.github, curation, feed, closedPulls });
   const report = renderReport(result);
   const names = [...result.added, ...result.review].map((candidate) => candidate.name);
   const hash = candidateSetHash(names);
@@ -466,7 +474,7 @@ async function main() {
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   await main().catch((error) => {
-    console.error(error instanceof ApiError ? error.message : error.message || "Candidate discovery failed.");
+    console.error(error.message || "Candidate discovery failed.");
     process.exitCode = 1;
   });
 }
