@@ -114,9 +114,22 @@ test("volume buckets validate repository indexes, time slots, and sample counts"
   const row = [0, 119, 0, 1, 0, 0];
   feed.volume = [row];
   assert.deepEqual(parseFeed(feed).volume, [row]);
-  for (const invalid of [[row, row], [[1, 119, 0, 1, 0, 0]], [[0, 120, 0, 1, 0, 0]], [[0, 119, 0, 101, 0, 0]]]) {
+  for (const invalid of [[row, row], [[1, 119, 0, 1, 0, 0]], [[0, 120, 0, 1, 0, 0]], [[0, 119, 0, 301, 0, 0]],
+    [[0, 118, 0, 150, 0, 0], [0, 119, 151, 0, 0, 0]]]) {
     assert.throws(() => parseFeed({ ...feed, volume: invalid }), /Invalid event volume/);
   }
+});
+
+test("a busy repository's 300 sampled events build a valid snapshot", () => {
+  const feed = snapshot();
+  // GitHub serves up to 300 events per repository, all of which can fall inside the 30-day volume window.
+  const events = Array.from({ length: 300 }, (_, index) => ({
+    id: String(1000 + index), repo: scope, kind: "push", action: "pushed",
+    at: new Date(Date.parse(at) - index * 3600000).toISOString(),
+  }));
+  feed.volume = buildVolumeHistory(events, feed.repositories, Date.parse(at));
+  assert.equal(feed.volume.reduce((sum, [, , ...counts]) => sum + counts.reduce((a, b) => a + b, 0), 0), 300);
+  assert.equal(parseFeed(feed).volume.length, feed.volume.length);
 });
 
 test("historical ranges end at the current time and mark unavailable coverage", () => {
