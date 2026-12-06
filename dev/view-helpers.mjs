@@ -16,6 +16,14 @@ export function formatScanTime(at, zone) {
   return scanDates[zone].format(Date.parse(at));
 }
 
+// GitHub starts scheduled scans irregularly, so a snapshot is only flagged once a full day passes without one.
+export const SNAPSHOT_DELAYED_HOURS = 24;
+
+export function isSnapshotDelayed(scannedAt, now, lastError = false) {
+  if (lastError) return true;
+  return now - Date.parse(scannedAt) > SNAPSHOT_DELAYED_HOURS * 3600000;
+}
+
 export function fetchSnapshot({ etag, lastModified }, manual, request = fetch) {
   const headers = {};
   if (!manual && etag) headers["If-None-Match"] = etag;

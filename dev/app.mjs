@@ -1,8 +1,10 @@
 import {
-  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, SCAN_MINUTES, VOLUME_RANGES,
+  EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, VOLUME_RANGES,
   activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
 } from "./feed-model.mjs?v=62631ac6f0b7";
-import { appendFormattedRepoName, fetchSnapshot, formatScanTime } from "./view-helpers.mjs?v=9024164e4861";
+import {
+  SNAPSHOT_DELAYED_HOURS, appendFormattedRepoName, fetchSnapshot, formatScanTime, isSnapshotDelayed,
+} from "./view-helpers.mjs?v=f5342bb9062c";
 import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=ead9ebc89c0a";
 import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
 
@@ -813,12 +815,11 @@ function appendCatalog(moveFocus = false, limit = catalogPageSize) {
 
 function renderFreshness() {
   if (!current) return;
-  const age = Date.now() - Date.parse(current.scannedAt);
-  const delayed = age > SCAN_MINUTES * 2 * 60000 || lastError;
+  const delayed = isSnapshotDelayed(current.scannedAt, Date.now(), lastError);
   byId("signal").dataset.state = delayed ? "delayed" : "fresh";
   const state = byId("scan-state");
   const message = lastError ? "Update check failed · showing saved snapshot"
-    : delayed ? "Next GitHub scan delayed" : "GitHub snapshot";
+    : delayed ? "No GitHub scan in over " + SNAPSHOT_DELAYED_HOURS + " hours" : "GitHub snapshot";
   if (state.textContent !== message) state.textContent = message;
 }
 

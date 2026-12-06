@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appendFormattedRepoName, fetchSnapshot, formatScanTime } from "../dev/view-helpers.mjs";
+import {
+  SNAPSHOT_DELAYED_HOURS, appendFormattedRepoName, fetchSnapshot, formatScanTime, isSnapshotDelayed,
+} from "../dev/view-helpers.mjs";
 
 test("repository labels insert word breaks after slashes and dots", () => {
   const children = [];
@@ -41,4 +43,16 @@ test("automatic polling uses a stable path and a single conditional validator", 
     { path: "./feed.json", headers: { "If-Modified-Since": validators.lastModified }, cache: "no-store" },
     { path: "./feed.json", headers: {}, cache: "no-store" },
   ]);
+});
+
+test("the snapshot is flagged as delayed only after a full day without a scan", () => {
+  const scannedAt = "2026-12-06T11:54:08.000Z";
+  const hour = 3600000;
+  const now = Date.parse(scannedAt);
+  assert.equal(SNAPSHOT_DELAYED_HOURS, 24);
+  assert.equal(isSnapshotDelayed(scannedAt, now + 9 * hour), false);
+  assert.equal(isSnapshotDelayed(scannedAt, now + 23 * hour), false);
+  assert.equal(isSnapshotDelayed(scannedAt, now + 25 * hour), true);
+  assert.equal(isSnapshotDelayed(scannedAt, now - hour), false);
+  assert.equal(isSnapshotDelayed(scannedAt, now + hour, true), true);
 });
