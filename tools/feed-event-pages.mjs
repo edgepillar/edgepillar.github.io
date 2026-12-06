@@ -66,6 +66,7 @@ export async function scanEventPages(repositories, previousPages, github, normal
   let scanned = 0;
   let revalidated = 0;
   let extraPages = 0;
+  let refreshed = 0;
   let interrupted = false;
 
   async function request(path, etag) {
@@ -83,9 +84,13 @@ export async function scanEventPages(repositories, previousPages, github, normal
       const key = repo.name.toLowerCase();
       const cached = pages.get(key);
       const path = "/repos/" + repo.name + "/events?per_page=" + PAGE_SIZE;
+      // Entries saved before page counts were recorded may hold only the first page. One that stops inside the
+      // volume window is read again in full once, instead of being revalidated until the repository changes.
+      const outdated = cached && !Number.isSafeInteger(cached.pageCount) && cached.sampledThrough >= since;
       let page;
       try {
-        const response = await request(path, cached?.etag);
+        const response = await request(path, outdated ? undefined : cached?.etag);
+        if (outdated) refreshed += 1;
         if (response.unchanged) {
           // An unchanged first page means no newer events, so the saved older pages still apply.
           page = cached;
@@ -93,6 +98,7 @@ export async function scanEventPages(repositories, previousPages, github, normal
         } else {
           const items = [...eventItems(response)];
           let last = { next: response.next, items };
+          let pageCount = 1;
           let complete = true;
           // Busy repositories fill the first page before the volume window starts, so older pages are read too.
           for (let number = 2; last.next && number <= MAX_EVENT_PAGES && oldestEvent(last.items) >= since; number += 1) {
@@ -100,6 +106,7 @@ export async function scanEventPages(repositories, previousPages, github, normal
               const older = await request(path + "&page=" + number);
               last = { next: older.next, items: eventItems(older) };
               items.push(...last.items);
+              pageCount += 1;
               extraPages += 1;
             } catch (error) {
               if (error.rateLimited) interrupted = true;
@@ -115,6 +122,7 @@ export async function scanEventPages(repositories, previousPages, github, normal
             etag: complete ? response.etag : null,
             events: items.map((item) => normalizeEvent(item, repo)).filter(Boolean),
             sampledThrough: truncated ? oldestEvent(items) : null,
+            pageCount,
           };
           if (ETAG.test(page.etag)) pages.set(key, page);
           else pages.delete(key);
@@ -137,5 +145,5 @@ export async function scanEventPages(repositories, previousPages, github, normal
   }
 
   await Promise.all(Array.from({ length: WORKERS }, worker));
-  return { pages, events, sampledRepositoryNames, scanned, revalidated, extraPages, interrupted };
+  return { pages, events, sampledRepositoryNames, scanned, revalidated, extraPages, refreshed, interrupted };
 }

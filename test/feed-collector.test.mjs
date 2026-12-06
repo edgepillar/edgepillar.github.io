@@ -131,6 +131,37 @@ test("a busy repository whose older page fails keeps its first page and is fetch
   assert.equal(result.pages.has("owner/repository-1"), false);
 });
 
+test("cache entries without a page count that stop inside the window are read again in full once", async () => {
+  const day = 1440 * minute;
+  const sent = [];
+  const eventPage = (id, etag, number) => {
+    sent.push([id, number, etag]);
+    if (number === 1 && etag === '"page-' + id + '"') return { status: 304 };
+    if (id === 2) return { status: 200, headers: { etag: '"page-2"' }, body: "[]" };
+    return number === 1 ? fullPage(1, 1, minute, { etag: '"page-1"', ...nextLink }) : fullPage(1, 2, 40 * day, nextLink);
+  };
+  const event = (id) => ({ id, repo: "owner/repository-1", at: new Date(checkedAt - minute).toISOString() });
+  // Saved before older pages were read: no page count. The first stopped inside the window, the second did not.
+  const saved = new Map([
+    ["owner/repository-1", { repoId: 1, etag: '"page-1"', events: [event("old")], sampledThrough: checkedAt - minute }],
+    ["owner/repository-2", { repoId: 2, etag: '"page-2"', events: [], sampledThrough: null }],
+  ]);
+  const first = await (fakeGitHub({ remaining: 100, eventPage })).client;
+  const upgraded = await scanEventPages(repositories.slice(0, 2), saved, first.github, (item) => item, checkedAt);
+  assert.deepEqual(sent.splice(0).sort(), [[1, 1, undefined], [1, 2, undefined], [2, 1, '"page-2"']]);
+  assert.equal(upgraded.refreshed, 1);
+  assert.equal(upgraded.revalidated, 1);
+  assert.equal(upgraded.pages.get("owner/repository-1").pageCount, 2);
+  assert.equal(upgraded.events.size, 100);
+  assert.deepEqual(upgraded.sampledRepositoryNames, []);
+
+  const second = await (fakeGitHub({ remaining: 100, eventPage })).client;
+  const repeated = await scanEventPages(repositories.slice(0, 2), upgraded.pages, second.github, (item) => item, checkedAt + minute);
+  assert.deepEqual(sent.sort(), [[1, 1, '"page-1"'], [2, 1, '"page-2"']]);
+  assert.equal(repeated.refreshed, 0);
+  assert.equal(repeated.revalidated, 2);
+});
+
 test("the collector stops before spending its reserve and retains completed pages", async () => {
   const api = fakeGitHub({ remaining: 40, eventPage });
   const client = await api.client;
