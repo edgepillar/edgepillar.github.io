@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 const files = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
+  ["/404.html", ["404.html", "text/html; charset=utf-8"]],
+  ["/favicon.ico", ["favicon.ico", "image/x-icon"]],
   ["/robots.txt", ["robots.txt", "text/plain; charset=utf-8"]],
   ["/sitemap.xml", ["sitemap.xml", "application/xml; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
@@ -17,6 +19,7 @@ const files = new Map([
   ["/assets/favicon.svg", ["assets/favicon.svg", "image/svg+xml"]],
   ["/assets/apple-touch-icon.png", ["assets/apple-touch-icon.png", "image/png"]],
   ["/assets/momentum-falls.png", ["assets/momentum-falls.png", "image/png"]],
+  ["/assets/edgepillar-card.png", ["assets/edgepillar-card.png", "image/png"]],
   ["/dev/", ["dev/index.html", "text/html; charset=utf-8"]],
   ["/dev/index.html", ["dev/index.html", "text/html; charset=utf-8"]],
   ["/dev/styles.css", ["dev/styles.css", "text/css; charset=utf-8"]],
@@ -47,8 +50,10 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   if (!file) {
-    response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-    response.end("Not found");
+    // GitHub Pages answers missing paths with the site's 404 page.
+    const body = await readFile(new URL("404.html", import.meta.url));
+    response.writeHead(404, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    response.end(request.method === "HEAD" ? undefined : body);
     return;
   }
   try {

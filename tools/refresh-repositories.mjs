@@ -1,7 +1,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeRepository, formatRepositoryDate, repositoryMetadata, selectRepositories } from "../repository-order.mjs";
+import {
+  cleanDescription, describeRepository, formatRepositoryDate, repositoryMetadata, selectFeaturedRepositories,
+} from "../repository-order.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, process.argv[2] || ".");
@@ -41,6 +43,8 @@ async function refresh() {
         stars: item.stargazers_count,
         pushedAt: new Date(item.pushed_at).toISOString(),
         language: typeof item.language === "string" && /^[\x20-\x7e]{1,40}$/.test(item.language) ? item.language : null,
+        // A fork's description is written upstream, so only original repositories keep theirs.
+        description: item.fork === true ? null : cleanDescription(item.description),
       });
     }
     if (pageData.length < 100) { complete = true; break; }
@@ -51,7 +55,7 @@ async function refresh() {
     throw new Error("GitHub API returned duplicate repositories.");
   }
   const snapshot = { updatedAt: new Date().toISOString(), repositories };
-  const cards = selectRepositories(repositories).map((repository, index) => {
+  const cards = selectFeaturedRepositories(repositories).map((repository, index) => {
     const { tag, description } = describeRepository(repository);
     return `            <a class="project" href="${escape(repository.url)}" rel="noreferrer">
               <span class="project-number" aria-hidden="true">${String(index + 1).padStart(2, "0")}</span>

@@ -4,6 +4,8 @@ import { MAX_REPOSITORIES, REPOSITORY_NAME, SCAN_MINUTES, VOLUME_DAYS } from "..
 import { ApiError } from "./feed-github.mjs";
 
 const PAGE_SIZE = 100;
+// GitHub serves at most 300 events per repository, so three pages of 100.
+export const MAX_EVENT_PAGES = 3;
 const WORKERS = 5;
 const MAX_CACHE_BYTES = 48 * 1024 * 1024;
 const CACHE_VERSION = 2;
@@ -23,7 +25,7 @@ export async function readEventPages(path) {
     if (version !== CACHE_VERSION || !Array.isArray(pages) || pages.length > MAX_REPOSITORIES) throw new Error("Invalid event cache.");
     return new Map(pages.filter(([name, page]) =>
       REPOSITORY_NAME.test(name) && Number.isSafeInteger(page?.repoId) && ETAG.test(page.etag)
-      && Array.isArray(page.events) && page.events.length <= PAGE_SIZE
+      && Array.isArray(page.events) && page.events.length <= PAGE_SIZE * MAX_EVENT_PAGES
       && page.events.every((event) => event && event.repo?.toLowerCase() === name)));
   } catch (error) {
     if (error.code !== "ENOENT") console.warn("The public event-page cache could not be read.");
@@ -42,6 +44,15 @@ export async function saveEventPages(path, pages) {
   return true;
 }
 
+function oldestEvent(items) {
+  return items.length ? Math.min(...items.map((item) => Date.parse(item?.created_at))) : null;
+}
+
+function eventItems(response) {
+  if (!Array.isArray(response.data) || response.data.length > PAGE_SIZE) throw new Error("Invalid GitHub event page.");
+  return response.data;
+}
+
 export async function scanEventPages(repositories, previousPages, github, normalizeEvent, checkedAt) {
   const since = checkedAt - VOLUME_DAYS * 86400000;
   const pages = new Map();
@@ -55,7 +66,17 @@ export async function scanEventPages(repositories, previousPages, github, normal
   let cursor = 0;
   let scanned = 0;
   let revalidated = 0;
+  let extraPages = 0;
   let interrupted = false;
+
+  async function request(path, etag) {
+    try {
+      return await github(path, undefined, etag);
+    } catch (error) {
+      if (!error.retryable || error.rateLimited) throw error;
+      return github(path, undefined, etag);
+    }
+  }
 
   async function worker() {
     while (!interrupted && cursor < repositories.length) {
@@ -65,25 +86,36 @@ export async function scanEventPages(repositories, previousPages, github, normal
       const path = "/repos/" + repo.name + "/events?per_page=" + PAGE_SIZE;
       let page;
       try {
-        let response;
-        try {
-          response = await github(path, undefined, cached?.etag);
-        } catch (error) {
-          if (!error.retryable || error.rateLimited) throw error;
-          response = await github(path, undefined, cached?.etag);
-        }
+        const response = await request(path, cached?.etag);
         if (response.unchanged) {
+          // An unchanged first page means no newer events, so the saved older pages still apply.
           page = cached;
           revalidated += 1;
         } else {
-          if (!Array.isArray(response.data) || response.data.length > PAGE_SIZE) throw new Error("Invalid GitHub event page.");
-          const sampledThrough = response.next && response.data.length
-            ? Math.min(...response.data.map((item) => Date.parse(item?.created_at))) : null;
+          const items = [...eventItems(response)];
+          let last = { next: response.next, items };
+          let complete = true;
+          // Busy repositories fill the first page before the volume window starts, so older pages are read too.
+          for (let number = 2; last.next && number <= MAX_EVENT_PAGES && oldestEvent(last.items) >= since; number += 1) {
+            try {
+              const older = await request(path + "&page=" + number);
+              last = { next: older.next, items: eventItems(older) };
+              items.push(...last.items);
+              extraPages += 1;
+            } catch (error) {
+              if (error.rateLimited) interrupted = true;
+              complete = false;
+              break;
+            }
+          }
+          // The window is only partly covered if GitHub had more events, or if its 300-event limit was reached.
+          const truncated = last.next || (items.length >= PAGE_SIZE * MAX_EVENT_PAGES);
           page = {
             repoId: repo.id,
-            etag: response.etag,
-            events: response.data.map((item) => normalizeEvent(item, repo)).filter(Boolean),
-            sampledThrough,
+            // Without its ETag, a page whose older pages could not be read is fetched again next time.
+            etag: complete ? response.etag : null,
+            events: items.map((item) => normalizeEvent(item, repo)).filter(Boolean),
+            sampledThrough: truncated ? oldestEvent(items) : null,
           };
           if (ETAG.test(page.etag)) pages.set(key, page);
           else pages.delete(key);
@@ -106,5 +138,5 @@ export async function scanEventPages(repositories, previousPages, github, normal
   }
 
   await Promise.all(Array.from({ length: WORKERS }, worker));
-  return { pages, events, sampledRepositoryNames, scanned, revalidated, interrupted };
+  return { pages, events, sampledRepositoryNames, scanned, revalidated, extraPages, interrupted };
 }

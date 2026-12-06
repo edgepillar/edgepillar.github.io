@@ -6,7 +6,7 @@ import {
   SNAPSHOT_DELAYED_HOURS, appendFormattedRepoName, fetchSnapshot, formatScanTime, isSnapshotDelayed,
 } from "./view-helpers.mjs?v=f5342bb9062c";
 import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=ead9ebc89c0a";
-import { selectRepositories } from "../repository-order.mjs?v=0a2cd21f5140";
+import { selectRepositories } from "../repository-order.mjs?v=18716471f2ec";
 
 const byId = (id) => document.getElementById(id);
 const activitySection = byId("activity");
@@ -859,7 +859,7 @@ function applySnapshot(feed) {
     categoryCounts[group] = (categoryCounts[group] || 0) + 1;
   }
   for (const [key, { badge }] of categoryButtons) badge.textContent = count.format(categoryCounts[key] || 0);
-  syncCategoryOverflow();
+  syncControlsOffset();
   byId("repo-count").textContent = count.format(feed.repositories.length);
   byId("active-count").textContent = count.format(activeRepos.size);
   byId("event-count").textContent = count.format(feed.events.length);
@@ -1004,13 +1004,18 @@ for (const { link, section } of sectionLinks) {
   });
 }
 const initialFilterLink = readFilterLink();
-function syncCategoryOverflow() {
-  const { scrollWidth, clientWidth, scrollLeft } = categoryFilters;
-  categoryFilters.parentElement.toggleAttribute("data-overflow-right", clientWidth > 0 && scrollWidth - clientWidth - scrollLeft > 1);
+// Category chips wrap at medium widths, so the sticky filter bar has no fixed height.
+// Content below it is offset by the bar's measured height while the bar is sticky.
+const activityFilters = byId("activity-filters");
+function syncControlsOffset() {
+  const sticky = getComputedStyle(activityFilters).position === "sticky";
+  const offset = sticky ? Math.ceil(activityFilters.getBoundingClientRect().height) + 8 + "px" : "";
+  if (activitySection.style.getPropertyValue("--controls-offset") !== offset) {
+    activitySection.style.setProperty("--controls-offset", offset);
+  }
 }
-categoryFilters.addEventListener("scroll", syncCategoryOverflow, { passive: true });
-if (typeof ResizeObserver === "function") new ResizeObserver(syncCategoryOverflow).observe(categoryFilters);
-document.fonts?.ready.then(syncCategoryOverflow);
+if (typeof ResizeObserver === "function") new ResizeObserver(syncControlsOffset).observe(activityFilters);
+syncControlsOffset();
 compactActivity.addEventListener("change", ({ matches: compact }) => {
   activityPagination.setLimit(activityAutoLoadLimit(compact));
   syncObserver(moreObserver, more, activityPagination);

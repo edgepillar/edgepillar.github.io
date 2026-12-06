@@ -33,11 +33,11 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir -p _site/assets _site/dev/fonts
-          cp index.html styles.css script.js robots.txt sitemap.xml _site/
+          cp index.html 404.html favicon.ico styles.css script.js robots.txt sitemap.xml _site/
           cp repository-order.mjs repositories-data.mjs _site/
           cp donation-addresses.mjs _site/
           cp alien-backdrop.mjs _site/
-          cp assets/wordmark.svg assets/favicon.svg assets/apple-touch-icon.png assets/momentum-falls.png _site/assets/
+          cp assets/wordmark.svg assets/favicon.svg assets/apple-touch-icon.png assets/momentum-falls.png assets/edgepillar-card.png _site/assets/
           cp dev/index.html dev/styles.css dev/app.mjs dev/feed-model.mjs dev/view-helpers.mjs dev/feed.json _site/dev/
           cp dev/volume-history.mjs dev/volume-history.json _site/dev/
           cp dev/fonts/space-grotesk-latin-wght-normal.woff2 dev/fonts/space-grotesk-OFL.txt _site/dev/fonts/
