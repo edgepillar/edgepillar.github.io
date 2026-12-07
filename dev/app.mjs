@@ -491,7 +491,11 @@ function makeEvent(event) {
   if (event.sha) detail.append(node("code", event.sha.slice(0, 8), "hash"));
   if (repositories.get(event.repo.toLowerCase())?.fork) detail.append(node("span", "Fork", "fork"));
   // The GitHub account that triggered the event sits at the edge of the card, below the time.
-  if (event.actor) detail.append(node("span", "by " + event.actor, "event-actor"));
+  if (event.actor) {
+    const actor = node("span", "by ", "event-actor");
+    actor.append(node("span", event.actor, "event-actor-name"));
+    detail.append(actor);
+  }
   card.append(meta, detail);
   item.append(card);
   return item;
