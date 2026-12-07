@@ -1,11 +1,11 @@
 import {
   EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, VOLUME_RANGES,
   activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
-} from "./feed-model.mjs?v=2d50accacd94";
+} from "./feed-model.mjs?v=a678c2ae1cec";
 import {
   SNAPSHOT_DELAYED_HOURS, appendFormattedRepoName, fetchSnapshot, formatScanTime, isSnapshotDelayed,
 } from "./view-helpers.mjs?v=f5342bb9062c";
-import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=9f3f339c4d6f";
+import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=057022535574";
 import { selectRepositories } from "../repository-order.mjs?v=18716471f2ec";
 
 const byId = (id) => document.getElementById(id);
@@ -490,6 +490,8 @@ function makeEvent(event) {
   detail.append(title);
   if (event.sha) detail.append(node("code", event.sha.slice(0, 8), "hash"));
   if (repositories.get(event.repo.toLowerCase())?.fork) detail.append(node("span", "Fork", "fork"));
+  // The GitHub account that triggered the event sits at the edge of the card, below the time.
+  if (event.actor) detail.append(node("span", "by " + event.actor, "event-actor"));
   card.append(meta, detail);
   item.append(card);
   return item;

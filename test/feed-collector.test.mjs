@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { MAX_EVENT_PAGES, scanEventPages, scanIsDue } from "../tools/feed-event-pages.mjs";
+import { MAX_EVENT_PAGES, readEventPages, saveEventPages, scanEventPages, scanIsDue } from "../tools/feed-event-pages.mjs";
 import { ApiError, createGitHubClient } from "../tools/feed-github.mjs";
 
 const minute = 60000;
@@ -279,4 +282,21 @@ test("a budget that still shows the old window at its reset is read again", asyn
   });
   for (let index = 0; index < 12; index += 1) await client.github("/search/code?q=" + index);
   assert.ok(budgetReads >= 3);
+});
+
+test("event pages saved before actors were recorded are read again instead of reused", async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), "event-pages-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "pages.json");
+  const page = {
+    repoId: 1, etag: '"abc"', sampledThrough: null, pageCount: 1,
+    events: [{ id: "1", repo: "owner/repository-1", at: "2026-12-05T18:00:00.000Z", kind: "release", action: "published", actor: "someone" }],
+  };
+  assert.equal(await saveEventPages(path, new Map([["owner/repository-1", page]])), true);
+  assert.deepEqual([...await readEventPages(path)], [["owner/repository-1", page]]);
+  const { actor, ...older } = page.events[0];
+  await writeFile(path, JSON.stringify({ version: 2, pages: [["owner/repository-1", { ...page, events: [older] }]] }));
+  const warn = context.mock.method(console, "warn", () => {});
+  assert.equal((await readEventPages(path)).size, 0);
+  assert.equal(warn.mock.callCount(), 1);
 });

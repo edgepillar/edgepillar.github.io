@@ -49,8 +49,8 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/zenon-event-pages.json
-          key: zenon-event-pages-v2-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: zenon-event-pages-v2-
+          key: zenon-event-pages-v3-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: zenon-event-pages-v3-
       - name: Refresh Zenon activity feed
         id: zenon
         if: github.event_name != 'pull_request'
@@ -64,7 +64,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/zenon-event-pages.json
-          key: zenon-event-pages-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          key: zenon-event-pages-v3-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Refresh public repository snapshot
         if: steps.zenon.outputs.publish == 'true'
         env:
