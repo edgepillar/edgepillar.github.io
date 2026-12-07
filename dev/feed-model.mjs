@@ -82,6 +82,13 @@ export function safeHeadline(value) {
   return line.length > 180 ? line.slice(0, 177).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "..." : line;
 }
 
+// A GitHub account login, including app accounts such as dependabot[bot]. Only the public login is kept, never profile details.
+const ACCOUNT_LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
+
+export function eventActor(value) {
+  return typeof value === "string" && ACCOUNT_LOGIN.test(value) ? value : undefined;
+}
+
 function isDate(value) {
   return typeof value === "string" && ISO_DATE.test(value) && Number.isFinite(Date.parse(value));
 }
@@ -159,6 +166,9 @@ export function parseFeed(feed) {
     }
     const headline = safeHeadline(event.headline);
     if (headline && (event.kind === "pull" || event.kind === "issue" || clean.sha)) clean.headline = headline;
+    // Snapshots saved before actors were recorded have none, so the field stays optional.
+    const actor = eventActor(event.actor);
+    if (actor) clean.actor = actor;
     return clean;
   });
   events.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));

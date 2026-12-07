@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { activityAutoLoadLimit, buildVolumeHistory, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline } from "../dev/feed-model.mjs";
+import {
+  activityAutoLoadLimit, buildVolumeHistory, createAutoPagination, eventActor, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline,
+} from "../dev/feed-model.mjs";
 import { historicalVolume, HISTORY_DAY_MS, parseHistoricalVolume } from "../dev/volume-history.mjs";
 import { retainVolumeHistory } from "../tools/refresh-volume-history.mjs";
 
@@ -41,6 +43,23 @@ test("the current seed and a legacy snapshot remain valid", () => {
   assert.deepEqual(parseFeed(legacy).coverage, legacy.coverage);
   assert.equal(parseFeed(legacy).events[0].headline, legacy.events[0].headline);
   assert.equal(eventUrl(parseFeed(legacy).events[0]), "https://github.com/owner/wallet/pull/7");
+  assert.equal(Object.hasOwn(parseFeed(legacy).events[0], "actor"), false);
+});
+
+test("events keep only a valid GitHub login for the account that triggered them", () => {
+  assert.equal(eventActor("Zenon-Dev42"), "Zenon-Dev42");
+  assert.equal(eventActor("dependabot[bot]"), "dependabot[bot]");
+  assert.equal(eventActor("a".repeat(39)), "a".repeat(39));
+  for (const value of ["a".repeat(40), "-leading", "Name Surname", "someone@example.test", "bot]", "", null, { login: "x" }]) {
+    assert.equal(eventActor(value), undefined, String(value));
+  }
+  const input = snapshot();
+  input.events[0].actor = "Zenon-Dev42";
+  input.events.push({ id: "43", repo: scope, at, kind: "push", action: "pushed", actor: "someone@example.test" });
+  const actors = new Map(parseFeed(input).events.map((event) => [event.id, event]));
+  assert.equal(actors.get("42").actor, "Zenon-Dev42");
+  // An invalid login is dropped, while the event itself remains.
+  assert.equal(Object.hasOwn(actors.get("43"), "actor"), false);
 });
 
 test("the dashboard accepts 1,500 activity entries", () => {

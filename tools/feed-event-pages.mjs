@@ -7,7 +7,8 @@ const PAGE_SIZE = 100;
 export const MAX_EVENT_PAGES = MAX_REPOSITORY_EVENTS / PAGE_SIZE;
 const WORKERS = 5;
 const MAX_CACHE_BYTES = 48 * 1024 * 1024;
-const CACHE_VERSION = 2;
+// Version 3 records the account that triggered each event, so older cached pages are read again once.
+const CACHE_VERSION = 3;
 const ETAG = /^(?:W\/)?"[\x21\x23-\x7e]{1,256}"$/;
 
 export function scanIsDue(previous, now) {

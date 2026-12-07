@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
-  COMMIT_HASH, MAX_EVENTS, WINDOW_DAYS, VOLUME_DAYS, buildVolumeHistory, parseFeed, parseRepositoryRelease, safeHeadline,
+  COMMIT_HASH, MAX_EVENTS, WINDOW_DAYS, VOLUME_DAYS, buildVolumeHistory, eventActor, parseFeed, parseRepositoryRelease, safeHeadline,
 } from "../dev/feed-model.mjs";
 import { ApiError, boundedJson, createGitHubClient } from "./feed-github.mjs";
 import { readEventPages, saveEventPages, scanEventPages, scanIsDue } from "./feed-event-pages.mjs";
@@ -18,6 +18,9 @@ function normalizeEvent(item, repo, since) {
   if (item?.public !== true || item.repo?.id !== repo.id || !/^\d{1,24}$/.test(item.id)
     || !Number.isFinite(at) || at < since) return;
   const event = { id: String(item.id), repo: repo.name, at: new Date(at).toISOString() };
+  // The account that triggered the event. Commit author names and emails in the payload are not read.
+  const actor = eventActor(item.actor?.login);
+  if (actor) event.actor = actor;
   const payload = item.payload || {};
   if (item.type === "PushEvent" && /^refs\/heads\//.test(payload.ref)) {
     const sha = COMMIT_HASH.test(payload.head) && payload.head !== "0".repeat(40) ? payload.head : undefined;
