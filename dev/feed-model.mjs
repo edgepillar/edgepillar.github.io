@@ -257,6 +257,43 @@ export function eventVolume(feed, repositories, filters, days = 7) {
   return series;
 }
 
+// Events per repository in the last days of the volume history, keyed by lower-case name.
+// The volume history counts every collected event, including those left out of the event list.
+export function repositoryEventCounts(feed, days = WINDOW_DAYS) {
+  const firstSlot = (VOLUME_DAYS - days) * 4;
+  const counts = new Map();
+  for (const [repo, slot, ...kinds] of feed.volume ?? buildVolumeHistory(feed.events, feed.repositories, Date.parse(feed.scannedAt))) {
+    if (slot < firstSlot) continue;
+    const key = feed.repositories[repo].name.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + kinds.reduce((sum, value) => sum + value, 0));
+  }
+  return counts;
+}
+
+// Each order compares these values from highest to lowest, then falls back to the repository name.
+// Missing stars rank below zero stars, and missing dates rank last.
+const pushed = (repo) => Date.parse(repo.pushedAt) || 0;
+const stars = (repo) => repo.stars ?? -1;
+const released = (repo) => Date.parse(repo.release?.publishedAt) || 0;
+export const CATALOG_ORDERS = Object.freeze({
+  recent: [pushed, stars],
+  popular: [stars, pushed],
+  active: [(repo, events) => events.get(repo.name.toLowerCase()) ?? 0, pushed, stars],
+  release: [released, pushed, stars],
+  name: [],
+});
+
+export function orderCatalog(repositories, order, events = new Map()) {
+  const keys = CATALOG_ORDERS[Object.hasOwn(CATALOG_ORDERS, order) ? order : "recent"];
+  return [...repositories].sort((a, b) => {
+    for (const key of keys) {
+      const difference = key(b, events) - key(a, events);
+      if (difference) return difference;
+    }
+    return a.name.localeCompare(b.name, "en");
+  });
+}
+
 export function activityAutoLoadLimit(compact) {
   return compact ? 0 : 2;
 }

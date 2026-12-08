@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import {
-  activityAutoLoadLimit, buildVolumeHistory, createAutoPagination, eventActor, eventUrl, eventVolume, filterActivity, parseFeed, safeHeadline,
+  activityAutoLoadLimit, buildVolumeHistory, createAutoPagination, eventActor, eventUrl, eventVolume, filterActivity, orderCatalog, parseFeed,
+  repositoryEventCounts, safeHeadline,
 } from "../dev/feed-model.mjs";
 import { historicalVolume, HISTORY_DAY_MS, parseHistoricalVolume } from "../dev/volume-history.mjs";
 import { retainVolumeHistory } from "../tools/refresh-volume-history.mjs";
@@ -126,6 +127,40 @@ test("volume counts keep the activity filters and support 7, 14, and 30 days", (
   assert.equal(total(month), 5);
   assert.equal(total(eventVolume(feed, repositories, { ...controls, query: "missing" })), 0);
   assert.deepEqual(eventVolume({ ...feed, volume: undefined, events: records }, repositories, controls), volumes);
+});
+
+test("the repository index orders by push, stars, recent events, releases, or name", () => {
+  const index = [
+    { name: "owner/quiet", pushedAt: "2026-12-04T00:00:00.000Z" },
+    { name: "Owner/Busy", stars: 2, pushedAt: "2026-11-01T00:00:00.000Z" },
+    { name: "owner/starred", stars: 9, pushedAt: "2026-11-01T00:00:00.000Z", release: { tag: "v1", publishedAt: "2026-10-01T00:00:00.000Z", prerelease: false } },
+    { name: "owner/shipped", stars: 0, release: { tag: "v2", publishedAt: "2026-11-20T00:00:00.000Z", prerelease: true } },
+  ];
+  const records = [
+    { repo: "Owner/Busy", at, kind: "push" },
+    { repo: "Owner/Busy", at: "2026-11-22T00:00:00.000Z", kind: "issue" },
+    // Older than 14 days: counted in the 30-day volume, not in the index order.
+    { repo: "owner/quiet", at: "2026-11-20T00:00:00.000Z", kind: "push" },
+    { repo: "owner/quiet", at: "2026-11-20T00:00:00.000Z", kind: "push" },
+    { repo: "owner/quiet", at: "2026-11-20T00:00:00.000Z", kind: "push" },
+    { repo: "owner/starred", at, kind: "release" },
+  ];
+  const feed = { scannedAt: at, repositories: index, events: [], volume: buildVolumeHistory(records, index, Date.parse(at)) };
+  const events = repositoryEventCounts(feed);
+  assert.deepEqual([...events].sort(), [["owner/busy", 2], ["owner/starred", 1]]);
+  assert.equal(repositoryEventCounts(feed, 30).get("owner/quiet"), 3);
+  assert.deepEqual(repositoryEventCounts({ ...feed, volume: undefined, events: records }), events);
+
+  const names = (order) => orderCatalog(index, order, events).map(({ name }) => name);
+  assert.deepEqual(names("recent"), ["owner/quiet", "owner/starred", "Owner/Busy", "owner/shipped"]);
+  // Missing stars rank below zero stars.
+  assert.deepEqual(names("popular"), ["owner/starred", "Owner/Busy", "owner/shipped", "owner/quiet"]);
+  assert.deepEqual(names("active"), ["Owner/Busy", "owner/starred", "owner/quiet", "owner/shipped"]);
+  assert.deepEqual(names("release"), ["owner/shipped", "owner/starred", "owner/quiet", "Owner/Busy"]);
+  assert.deepEqual(names("name"), ["Owner/Busy", "owner/quiet", "owner/shipped", "owner/starred"]);
+  // A saved or shared link with an unknown order falls back to the default, and the input stays unchanged.
+  assert.deepEqual(names("__proto__"), names("recent"));
+  assert.equal(index[0].name, "owner/quiet");
 });
 
 test("volume buckets validate repository indexes, time slots, and sample counts", () => {
@@ -252,7 +287,6 @@ test("Momentum Falls references the current asset contents", () => {
   assert.ok(app.includes("./" + versioned("dev/view-helpers.mjs").slice(4)));
   assert.ok(app.includes("./" + versioned("dev/volume-history.mjs").slice(4)));
   assert.ok(file("dev/volume-history.mjs").toString().includes("./" + versioned("dev/feed-model.mjs").slice(4)));
-  assert.ok(app.includes("../" + versioned("repository-order.mjs")));
   for (const [path, width, height] of [["assets/apple-touch-icon.png", 180, 180], ["assets/momentum-falls.png", 1200, 630]]) {
     const image = file(path);
     assert.equal(image.toString("ascii", 1, 4), "PNG");
