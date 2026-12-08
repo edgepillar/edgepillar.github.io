@@ -1,4 +1,4 @@
-import { EVENT_LABELS, MAX_REPOSITORIES, REPOSITORY_NAME, repositoryFilter } from "./feed-model.mjs?v=a678c2ae1cec";
+import { EVENT_LABELS, MAX_REPOSITORIES, REPOSITORY_NAME, repositoryFilter } from "./feed-model.mjs?v=182fd7a8886c";
 
 export const HISTORY_DAY_MS = 86400000;
 export const HISTORY_RANGES = Object.freeze({ 90: 3, 365: 14 });

@@ -1,12 +1,11 @@
 import {
   EVENT_LABELS, MAX_EVENTS, REPOSITORY_CATEGORIES, VOLUME_RANGES,
-  activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, parseFeed,
-} from "./feed-model.mjs?v=a678c2ae1cec";
+  activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, orderCatalog, parseFeed, repositoryEventCounts,
+} from "./feed-model.mjs?v=182fd7a8886c";
 import {
   SNAPSHOT_DELAYED_HOURS, appendFormattedRepoName, fetchSnapshot, formatScanTime, isSnapshotDelayed,
 } from "./view-helpers.mjs?v=f5342bb9062c";
-import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=057022535574";
-import { selectRepositories } from "../repository-order.mjs?v=18716471f2ec";
+import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=21b6ebac2cf0";
 
 const byId = (id) => document.getElementById(id);
 const activitySection = byId("activity");
@@ -99,6 +98,7 @@ let filter = "all";
 let category = "all";
 let matches = [];
 let catalogMatches = [];
+let catalogEvents = new Map();
 let loading = false;
 let lastError = false;
 let autoRefresh = true;
@@ -501,11 +501,11 @@ function makeEvent(event) {
   return item;
 }
 
-function makeRepositoryCard(repo, recentActivity) {
+function makeRepositoryCard(repo, fact, filterable = false) {
   const item = node("li", undefined, "repo-card");
   const url = "https://github.com/" + repo.name;
   const heading = node("div", undefined, "repo-card-heading");
-  if (recentActivity) {
+  if (filterable) {
     const selected = search.value.trim().toLowerCase() === repo.name.toLowerCase();
     const filterRepo = node("button", undefined, "repo-link repo-filter");
     appendFormattedRepoName(filterRepo, repo.name);
@@ -533,7 +533,7 @@ function makeRepositoryCard(repo, recentActivity) {
   item.append(heading);
   if (repo.description) {
     const description = node("p", repo.description, "repo-description");
-    if (recentActivity) description.title = repo.description;
+    if (filterable) description.title = repo.description;
     item.append(description);
   }
 
@@ -546,7 +546,7 @@ function makeRepositoryCard(repo, recentActivity) {
     stars.append(icon, node("span", count.format(repo.stars)), node("span", " GitHub stars", "sr-only"));
     facts.append(stars);
   }
-  if (recentActivity) facts.append(recentActivity);
+  if (fact) facts.append(fact);
   if (facts.childElementCount) item.append(facts);
   return item;
 }
@@ -566,7 +566,7 @@ function renderActiveRepos() {
   byId("active-repos").replaceChildren(...latest.map(({ key, at, total }) => {
     const recentActivity = node("span", undefined, "active-recency");
     recentActivity.append(node("span", count.format(total) + (total === 1 ? " event" : " events") + " · "), time(at, { relative: true }));
-    return makeRepositoryCard(repositories.get(key), recentActivity);
+    return makeRepositoryCard(repositories.get(key), recentActivity, true);
   }));
 }
 
@@ -782,7 +782,7 @@ function renderCatalog() {
   const group = catalogCategory.value;
   const found = [...repositories.values()].filter((repo) =>
     (group === "all" || repo.category === group) && repo.name.toLowerCase().includes(query));
-  catalogMatches = selectRepositories(found, catalogSort.value, found.length);
+  catalogMatches = orderCatalog(found, catalogSort.value, catalogEvents);
   catalogList.replaceChildren();
   appendCatalog(false, limit);
 }
@@ -798,12 +798,27 @@ function applyCatalogFilters(focusHeading = true) {
   return scrolledPastHeading;
 }
 
+// The value the index is ordered by. Stars are always shown, and the name needs no extra fact.
+function catalogFact(repo) {
+  const timed = (label, at) => {
+    const fact = node("span", label, "active-recency");
+    fact.append(time(at, { relative: true }));
+    return fact;
+  };
+  if (catalogSort.value === "recent" && repo.pushedAt) return timed("Pushed ", repo.pushedAt);
+  if (catalogSort.value === "release" && repo.release) return timed("Released ", repo.release.publishedAt);
+  const total = catalogEvents.get(repo.name.toLowerCase());
+  if (catalogSort.value === "active" && total) {
+    return node("span", count.format(total) + (total === 1 ? " event" : " events") + " in 14 days", "active-recency");
+  }
+}
+
 function appendCatalog(moveFocus = false, limit = catalogPageSize) {
   if (!catalog.open) return;
   const offset = catalogList.childElementCount;
   const next = catalogMatches.slice(offset, offset + limit);
   catalogList.append(...next.map((repo) => {
-    const item = makeRepositoryCard(repo);
+    const item = makeRepositoryCard(repo, catalogFact(repo));
     const details = [REPOSITORY_CATEGORIES[repo.category], sources[repo.source], repo.fork && "Fork", repo.archived && "Archived"].filter(Boolean);
     item.append(node("small", details.join(" · "), "catalog-context"));
     return item;
@@ -858,6 +873,7 @@ function applySnapshot(feed) {
   queued = undefined;
   newEvents.hidden = true;
   repositories = new Map(feed.repositories.map((repo) => [repo.name.toLowerCase(), repo]));
+  catalogEvents = repositoryEventCounts(feed);
   const activeRepos = new Set(feed.events.map((event) => event.repo.toLowerCase()));
   const categoryCounts = { all: activeRepos.size };
   for (const repo of activeRepos) {
