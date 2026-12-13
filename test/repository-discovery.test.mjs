@@ -74,6 +74,18 @@ test("known names end each znn- keyword at a separator", () => {
   assert.equal(hasMetadataMatch(repo("DevPieter/Znn-Clicker", { description: "A double clicker" }), false), false);
 });
 
+test("community accounts need only a separate Zenon mention in a name, description, or topic", () => {
+  const engine = repo("edgepillar/ptlc-swap-engine", { description: "Offline recovery research for Zenon PTLC swaps." });
+  assert.equal(hasMetadataMatch(engine, true), true);
+  assert.equal(hasMetadataMatch(engine, false), false);
+  assert.equal(hasMetadataMatch(repo("0x3639/zenon-monitoring", { fork: true }), true), true);
+  assert.equal(hasMetadataMatch(repo("TminusZ/tools", { topics: ["zenon"] }), true), true);
+  assert.equal(hasMetadataMatch(repo("TminusZ/my_znn_notes"), true), true);
+  for (const unrelated of [repo("edgepillar/709632", { description: "A Taproot puzzle" }), repo("edgepillar/zenonic"), repo("edgepillar/eznn")]) {
+    assert.equal(hasMetadataMatch(unrelated, true), false, unrelated.full_name);
+  }
+});
+
 test("owner names one or two edits from a protected account resemble it", () => {
   assert.equal(editDistance("zennonnetwork", "zenonnetwork"), 1);
   assert.equal(editDistance("ab", "ba"), 1);
@@ -114,6 +126,30 @@ test("discovery holds unreviewed lookalikes and keeps reviewed and trusted repos
   assert.ok(!names.includes("zennonnetwork/syrius"));
   assert.ok(names.includes("lvilar/znn_sdk_dart"));
   assert.ok(names.includes("edgepillar/syrius"));
+});
+
+test("community repositories enter with one Zenon signal, while other accounts keep the stricter rules", async () => {
+  const engine = repo("edgepillar/ptlc-swap-engine", { description: "Offline recovery research for Zenon PTLC swaps." });
+  const puzzle = repo("edgepillar/709632", { description: "A Taproot puzzle" });
+  const readmeOnly = repo("edgepillar/notes");
+  const outsiderReadme = repo("someone/notes");
+  const profile = repo("0x3639/0x3639");
+  // Found only by a search, beyond the account listing.
+  const olderCommunity = repo("TminusZ/old-tool", { topics: ["zenon"] });
+  const outsiderTopic = repo("someone/old-tool", { topics: ["zenon"] });
+  const { github } = fakeGitHub({
+    accounts: { "zenon-network": ecosystemRepos.slice(0, 22), edgepillar: [engine, puzzle, readmeOnly] },
+    searches: {
+      "topic:zenon": { items: [olderCommunity, outsiderTopic] },
+      '"Network of Momentum" in:description,readme': { items: [readmeOnly, outsiderReadme] },
+      '"Zenon Network" in:description,readme': { items: [profile] },
+    },
+  });
+  const { repositories } = await discover(curation(), github);
+  const names = new Set(repositories.map((repository) => repository.name));
+  for (const name of ["edgepillar/ptlc-swap-engine", "edgepillar/notes", "TminusZ/old-tool"]) assert.ok(names.has(name), name);
+  for (const name of ["edgepillar/709632", "someone/notes", "0x3639/0x3639", "someone/old-tool"]) assert.ok(!names.has(name), name);
+  assert.equal(repositories.find((repository) => repository.name === "edgepillar/notes").source, "search");
 });
 
 test("reviewed repositories are looked up directly when searches miss them", async () => {

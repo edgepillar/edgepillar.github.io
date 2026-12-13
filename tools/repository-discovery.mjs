@@ -16,6 +16,7 @@ export const SEARCHES = [
 // GitHub returns at most 1,000 search results. Newest updates come first so new repositories are always seen.
 const SEARCH_PAGES = 10;
 const TRUSTED_OWNERS = new Set([...ECOSYSTEM_ACCOUNTS, ...COMMUNITY_ACCOUNTS].map((login) => login.toLowerCase()));
+const COMMUNITY_OWNERS = new Set(COMMUNITY_ACCOUNTS.map((login) => login.toLowerCase()));
 
 export function isTrustedOwner(login) {
   return TRUSTED_OWNERS.has(String(login).toLowerCase());
@@ -24,11 +25,22 @@ const CONTEXT = /\b(?:network of momentum|zenon network|zenon ecosystem|zenon al
 // Each znn- keyword must end at a separator, so names such as "Znn-Clicker" do not match "znn-cli".
 export const KNOWN_NAME = /^(?:go[-_]zenon(?:[-_].*)?|zenon[-_](?:spv|btc|node|network|sdk|x402|light|developer|wallet|roadmap)[-_\w]*|znn[-_](?:sdk|wallet|walletapi|controller|node|cli|types|typescript|ledger|swap|php|address|pow)(?:[-_.][-\w.]*)?|awesome[-_]?zenon(?:network)?|zenonhub)$/i;
 
+// Community accounts are trusted, so "zenon" or "znn" as a separate word in a name, description or topic is enough.
+// Other accounts need the stricter rules above, because Zenon is also a common name.
+const COMMUNITY_MENTION = /(?<![a-z\d])(?:zenon|znn)(?![a-z\d])/i;
+
+export function isCommunityOwner(login) {
+  return COMMUNITY_OWNERS.has(String(login).toLowerCase());
+}
+
 export function hasMetadataMatch(item, fromCommunity) {
   const name = item.full_name.split("/")[1].toLowerCase();
-  return (Array.isArray(item.topics) && item.topics.includes("zenon-network"))
+  const topics = Array.isArray(item.topics) ? item.topics.filter((topic) => typeof topic === "string") : [];
+  return topics.includes("zenon-network")
     || CONTEXT.test(item.description || "") || CONTEXT.test(item.homepage || "")
-    || KNOWN_NAME.test(name) || (fromCommunity && COMMUNITY_PROJECTS.has(name));
+    || KNOWN_NAME.test(name)
+    || (fromCommunity && (COMMUNITY_PROJECTS.has(name)
+      || [name, item.description || "", ...topics].some((text) => COMMUNITY_MENTION.test(text))));
 }
 
 export function validateCuration(data) {
@@ -150,7 +162,7 @@ async function addCuratedRepositories(reviewedNames, candidates, add, github) {
           pushed_at: repo.pushedAt,
           updated_at: repo.updatedAt,
           topics: repo.repositoryTopics?.nodes?.map((node) => node?.topic?.name),
-        }, false, false, undefined, true);
+        }, false, undefined, true);
       }
     } catch (error) {
       if (error.rateLimited) throw error;
@@ -164,14 +176,15 @@ async function addCuratedRepositories(reviewedNames, candidates, add, github) {
 export async function discover({ excluded, reviewedNames, categoryOf }, github) {
   const candidates = new Map();
   const limitedSourceNames = [];
-  function add(item, ecosystem, community, search, fromCuration = false) {
+  function add(item, ecosystem, search, fromCuration = false) {
     if (item?.private !== false || item.disabled || typeof item.full_name !== "string"
       || !REPOSITORY_NAME.test(item.full_name) || !Number.isSafeInteger(item.id)) return;
     const key = item.full_name.toLowerCase();
     if (excluded.has(key)) return;
     const candidate = candidates.get(key) || { item, ecosystem: false, metadata: false, curated: false, searches: new Set() };
     candidate.ecosystem ||= ecosystem;
-    candidate.metadata ||= hasMetadataMatch(item, community);
+    // Community status follows the owner, so a community repository found only by a search gets the same rules.
+    candidate.metadata ||= hasMetadataMatch(item, isCommunityOwner(key.split("/")[0]));
     candidate.curated ||= fromCuration;
     if (search) candidate.searches.add(search);
     candidates.set(key, candidate);
@@ -185,7 +198,7 @@ export async function discover({ excluded, reviewedNames, categoryOf }, github) 
       for (let page = 1; page <= maxPages; page += 1) {
         const { data, next } = await github(endpoint + "&sort=pushed&per_page=100&page=" + page);
         if (!Array.isArray(data)) throw new Error("Invalid GitHub repository list.");
-        data.forEach((item) => add(item, ECOSYSTEM_ACCOUNTS.includes(login), COMMUNITY_ACCOUNTS.includes(login)));
+        data.forEach((item) => add(item, ECOSYSTEM_ACCOUNTS.includes(login)));
         if (!next) break;
         if (page === maxPages) {
           if (priority) throw new Error("The L2 organization listing did not finish.");
@@ -206,7 +219,7 @@ export async function discover({ excluded, reviewedNames, categoryOf }, github) 
         const query = new URLSearchParams({ q: search + " is:public fork:true", sort: "updated", order: "desc", per_page: 100, page });
         const { data, next } = await github("/search/repositories?" + query);
         if (!Array.isArray(data?.items)) throw new Error("Invalid GitHub search page.");
-        data.items.forEach((item) => add(item, false, false, search));
+        data.items.forEach((item) => add(item, false, search));
         limited ||= data.incomplete_results === true || data.total_count > SEARCH_PAGES * 100;
         if (!next) break;
       }
@@ -227,7 +240,9 @@ export async function discover({ excluded, reviewedNames, categoryOf }, github) 
   const repositories = [];
   const held = [];
   for (const [key, { item, ecosystem, metadata, curated: listed, searches }] of candidates) {
-    const matchesPhrases = searches.has(SEARCHES[2]) && searches.has(SEARCHES[3]);
+    // "Network of Momentum" is the network's full name. A community account needs only that phrase in a description
+    // or README; other accounts need both phrases. "Zenon Network" alone also matches profile pages and passing mentions.
+    const matchesPhrases = searches.has(SEARCHES[2]) && (searches.has(SEARCHES[3]) || isCommunityOwner(key.split("/")[0]));
     if (!(ecosystem || metadata || matchesPhrases || listed)) continue;
     if (!listed && !isTrustedOwner(key.split("/")[0])) {
       const reasons = lookalikeReasons(item, officialNames);

@@ -150,7 +150,10 @@ export async function createGitHubClient(token, { request = fetch, now = Date.no
       if (remaining === "0") stopped.add(bucket);
       const limited = throttled || stopped.has(bucket) || /rate limit/i.test(rateError);
       if (limited && !Object.hasOwn(SEARCH_INTERVAL, bucket)) stopped.add(bucket);
-      throw new ApiError(response.status, limited, response.status >= 500);
+      const error = new ApiError(response.status, limited, response.status >= 500);
+      // GitHub's own explanation of a refusal, shortened to one line for logs.
+      if (typeof rateError === "string") error.detail = rateError.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").trim().slice(0, 200);
+      throw error;
     }
     const data = await boundedJson(response);
     if (query && data?.errors?.some((error) => error.type === "RATE_LIMITED" || /rate limit/i.test(error.message))) {
