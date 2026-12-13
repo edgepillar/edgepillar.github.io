@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  BOT_LOGIN, CANDIDATE_BRANCH, applyCandidates, byName, candidateSetHash, findCandidates, parseCandidateBlock, planPullRequestUpdate,
+  BOT_LOGIN, CANDIDATE_BRANCH, applyCandidates, byName, candidateSetHash, codeSearchNotice, findCandidates, parseCandidateBlock, planPullRequestUpdate,
   publishCandidates, renderReport, riskFlags, suggestCategory, suppressedCandidates,
 } from "../tools/discover-repository-candidates.mjs";
 import { validateCuration } from "../tools/repository-discovery.mjs";
@@ -110,6 +110,9 @@ test("reports list candidates with machine-readable markers and only count priva
   const empty = renderReport({ added: [], review: [], overflow: [], counts: { forks: 0, code: 0, held: 0 }, codeSearch: false, privateFiltered: 0, suppressed: 0 });
   assert.match(empty, /No new candidates\./);
   assert.match(empty, /Code search was unavailable/);
+  assert.match(codeSearchNotice(false), /ZENON_DISCOVERY_TOKEN/);
+  assert.match(codeSearchNotice("partial"), /stopped early/);
+  assert.equal(codeSearchNotice(true), undefined);
 });
 
 function fakeApi(routes) {

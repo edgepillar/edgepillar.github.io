@@ -132,12 +132,21 @@ function evidenceText(candidate) {
   return parts.join("; ");
 }
 
+// Code search is the only source that finds repositories by their code, so a run without it is reported as a warning.
+export function codeSearchNotice(codeSearch) {
+  if (codeSearch === false) {
+    return "Code search was unavailable to this token, so its candidates are missing from this run."
+      + " A ZENON_DISCOVERY_TOKEN secret with read-only access to public repositories enables it.";
+  }
+  if (codeSearch === "partial") return "Code search stopped early at its rate limit, so some of its candidates may be missing.";
+}
+
 export function renderReport({ added, review, overflow, counts, codeSearch, privateFiltered, suppressed }) {
   const lines = ["## Repository index candidates", ""];
   lines.push("Sources: " + counts.forks + " from forks of indexed repositories, " + counts.code + " from code search, "
     + counts.held + " held by the lookalike guard.");
-  if (codeSearch === false) lines.push("Code search was unavailable to this token, so its candidates are missing from this run.");
-  if (codeSearch === "partial") lines.push("Code search stopped early at its rate limit, so some of its candidates may be missing.");
+  const notice = codeSearchNotice(codeSearch);
+  if (notice) lines.push(notice);
   if (privateFiltered) lines.push(privateFiltered + " non-public repositor" + (privateFiltered === 1 ? "y was" : "ies were") + " filtered out.");
   if (suppressed) lines.push(suppressed + " candidate" + (suppressed === 1 ? " was" : "s were") + " suppressed by a recently closed pull request.");
   lines.push("");
@@ -236,7 +245,8 @@ async function collectCode(github, known, candidate) {
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         // Code search is a supplementary source on its own client: a refusal or rate limit ends only this source.
-        console.warn("Code search stopped after " + answered + " requests: " + error.message);
+        console.warn("Code search stopped after " + answered + " requests: " + error.message
+          + (error.detail ? " GitHub said: " + error.detail : ""));
         return { available: answered ? "partial" : false, privateNames };
       }
       answered += 1;
@@ -451,6 +461,9 @@ async function main() {
   const content = JSON.stringify(applyCandidates(data, result.added), null, 2) + "\n";
 
   console.log(report.trim());
+  // A workflow annotation shows the gap on the run page, which otherwise looks like a clean run.
+  const notice = codeSearchNotice(result.codeSearch);
+  if (notice && process.env.GITHUB_ACTIONS === "true") console.log("::warning::" + notice);
   if (values.report) await writeFile(values.report, report);
   if (values.write && !dryRun && result.added.length) await writeFile(CURATION_URL, content);
 
