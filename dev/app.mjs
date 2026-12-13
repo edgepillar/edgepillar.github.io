@@ -3,8 +3,8 @@ import {
   activityAutoLoadLimit, createAutoPagination, eventUrl, eventVolume, filterActivity, orderCatalog, parseFeed, repositoryEventCounts,
 } from "./feed-model.mjs?v=182fd7a8886c";
 import {
-  SNAPSHOT_DELAYED_HOURS, appendFormattedRepoName, fetchSnapshot, formatScanTime, isSnapshotDelayed,
-} from "./view-helpers.mjs?v=f5342bb9062c";
+  SNAPSHOT_DELAYED_HOURS, appendFormattedRepoName, fetchSnapshot, formatRelativeTime, formatScanTime, isSnapshotDelayed,
+} from "./view-helpers.mjs?v=ff39723caba6";
 import { historicalVolume, HISTORY_DAY_MS, HISTORY_RANGES, parseHistoricalVolume } from "./volume-history.mjs?v=21b6ebac2cf0";
 
 const byId = (id) => document.getElementById(id);
@@ -445,19 +445,12 @@ function link(label, href, className) {
   return anchor;
 }
 
-function relativeTime(at) {
-  const minutes = Math.floor(Math.max(0, Date.now() - Date.parse(at)) / 60000);
-  if (!minutes) return "Just now";
-  if (minutes < 60) return minutes + "m ago";
-  if (minutes < 1440) return Math.floor(minutes / 60) + "h ago";
-  return Math.floor(minutes / 1440) + "d ago";
-}
-
 function updateTime(element) {
   const formatted = dates[timeZone.value].format(Date.parse(element.dateTime));
   element.title = formatted + " · " + element.dateTime;
   if (element.hasAttribute("data-relative")) {
-    element.replaceChildren(document.createTextNode(relativeTime(element.dateTime)), node("span", ", " + formatted, "sr-only"));
+    element.replaceChildren(document.createTextNode(formatRelativeTime(element.dateTime, Date.now(), timeZone.value)),
+      node("span", ", " + formatted, "sr-only"));
   } else element.textContent = element.id === "scan-time" ? formatScanTime(element.dateTime, timeZone.value) : formatted;
 }
 
